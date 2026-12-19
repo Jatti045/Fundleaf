@@ -10,9 +10,9 @@ import { router } from "expo-router";
 
 import {
   useAppDispatch,
-  useAuth,
   useCalendar,
   useTheme,
+  useUser,
 } from "@/hooks/useRedux";
 import {
   deleteUserAccount,
@@ -44,7 +44,7 @@ import type { IPlaidItem } from "@/types/plaid/types";
 
 export interface UseProfileReturn {
   /** Redux user object */
-  user: ReturnType<typeof useAuth>["user"];
+  user: ReturnType<typeof useUser>;
   /** Theme colours & selected theme name */
   THEME: ReturnType<typeof useTheme>["THEME"];
   selectedTheme: ThemePreference;
@@ -130,7 +130,7 @@ export interface UseProfileReturn {
 
 export function useProfile(): UseProfileReturn {
   const dispatch = useAppDispatch();
-  const { user, error } = useAuth();
+  const user = useUser();
   const calendar = useCalendar();
   const { THEME, selectedTheme } = useTheme();
   const { showAlert } = useThemedAlert();
@@ -184,11 +184,6 @@ export function useProfile(): UseProfileReturn {
     void loadMonthlyIncomeForSelectedMonth();
     return () => { incomeRequest.current++; };
   }, [loadMonthlyIncomeForSelectedMonth]);
-
-  // ── show Redux-level errors as alerts ────────────────────────────────────
-  useEffect(() => {
-    if (error) showAlert({ title: "Error", message: error });
-  }, [error]);
 
   // ── pull-to-refresh ──────────────────────────────────────────────────────
   const onRefresh = useCallback(async () => {
@@ -475,7 +470,12 @@ export function useProfile(): UseProfileReturn {
           style: "destructive",
           onPress: async () => {
             const result = await dispatch(logoutUser());
-            if (logoutUser.fulfilled.match(result) && result.payload?.buddyRevocationUnconfirmed) {
+            if (logoutUser.rejected.match(result)) {
+              showAlert({
+                title: "Error",
+                message: extractErrorMessage(result.payload, "Logout failed"),
+              });
+            } else if (result.payload?.buddyRevocationUnconfirmed) {
               showAlert({
                 title: "Signed out",
                 message: "ChatGPT revocation could not be confirmed. You can remove Fundleaf in ChatGPT settings.",
