@@ -1,5 +1,5 @@
 /**
- * useProfile hook tests for the pull-to-refresh flow.
+ * Profile hook and route integration tests.
  *
  * Regression coverage for "refreshing Profile navigates back to Home": the
  * refresh handler must revalidate server-backed Profile data WITHOUT re-running
@@ -10,7 +10,7 @@
 /// <reference types="jest" />
 
 import React from "react";
-import { Modal } from "react-native";
+import { Modal, Text, TouchableOpacity } from "react-native";
 import renderer from "react-test-renderer";
 import { Provider } from "react-redux";
 import { configureTestStore as configureStore } from "@/testUtils/configureTestStore";
@@ -19,10 +19,16 @@ import { userAPI } from "@/api/user";
 import { plaidAPI } from "@/api/plaid";
 import { router } from "expo-router";
 import { useProfile } from "@/hooks/profile/useProfile";
+import ProfileScreen from "@/app/(tabs)/profile";
 import { plaidNativeBankLink } from "@/features/banking/plaidNativeBankLink";
-import userReducer, { loginUser } from "@/store/slices/userSlice";
+import userReducer, {
+  loginUser,
+  uploadProfilePicture,
+} from "@/store/slices/userSlice";
+import { pickProfileImage } from "@/utils/profile/profileService";
 import themeReducer from "@/store/slices/themeSlice";
 import calendarReducer, { setMonthYear } from "@/store/slices/calendarSlice";
+import plaidReducer from "@/store/slices/plaidSlice";
 import notificationReducer from "@/store/slices/notificationSlice";
 import api from "@/store/api/apiSlice";
 import { clearRatesCache } from "@/utils/currencyConverter";
@@ -72,6 +78,7 @@ jest.mock("@/features/banking/plaidNativeBankLink", () => ({
 }));
 
 jest.mock("expo-router", () => ({
+  useLocalSearchParams: () => ({}),
   router: {
     push: jest.fn(),
     replace: jest.fn(),
@@ -80,7 +87,12 @@ jest.mock("expo-router", () => ({
   },
 }));
 
+jest.mock("expo-constants", () => ({ expoConfig: {} }));
+jest.mock("@/components/buddy/BuddyProfileSettings", () => () => null);
+jest.mock("expo-image-picker", () => ({}));
+
 jest.mock("@/utils/profile/profileService", () => ({
+  ...jest.requireActual("@/utils/profile/profileService"),
   pickProfileImage: jest.fn(),
   persistTheme: jest.fn(),
 }));
@@ -118,6 +130,7 @@ function makeStore() {
       user: userReducer,
       theme: themeReducer,
       calendar: calendarReducer,
+      plaid: plaidReducer,
       notifications: notificationReducer,
       [api.reducerPath]: api.reducer,
     },
@@ -125,7 +138,7 @@ function makeStore() {
   });
 }
 
-function setup() {
+function setup(options?: { screen: true; previousError?: string }) {
   const store = makeStore();
   // Authenticate the session exactly as a completed login would.
   renderer.act(() => {
@@ -135,6 +148,16 @@ function setup() {
         password: "secret1",
       }),
     );
+    if (options?.previousError) {
+      store.dispatch(
+        uploadProfilePicture.rejected(
+          null,
+          "previous-upload",
+          { userId: user.id, imageFile: {} },
+          options.previousError,
+        ),
+      );
+    }
   });
 
   const captured: { current: Profile | null } = { current: null };
@@ -148,7 +171,7 @@ function setup() {
     tree = renderer.create(
       <Provider store={store}>
         <AlertProvider>
-          <Harness />
+          {options?.screen ? <ProfileScreen /> : <Harness />}
         </AlertProvider>
       </Provider>,
     );
@@ -191,6 +214,74 @@ beforeEach(() => {
     data: { monthlyIncome: 3000, actualMonthlyIncome: 2900 },
   });
   mockedFetchItems.mockResolvedValue({ data: { items: [] } });
+});
+
+describe("Profile failure alerts", () => {
+  const visibleAlerts = (tree: renderer.ReactTestRenderer) =>
+    tree.root.findAllByType(Modal).filter((modal) => modal.props.visible);
+
+  const alertText = (tree: renderer.ReactTestRenderer) => {
+    const alerts = visibleAlerts(tree);
+    expect(alerts).toHaveLength(1);
+    return alerts[0].findAllByType(Text).map((node) => node.props.children);
+  };
+
+  const button = (scope: renderer.ReactTestInstance, label: string) =>
+    scope.findAllByType(TouchableOpacity).find(
+      (node) => node.props.accessibilityLabel === label,
+    )!;
+
+  it("opens without replaying an earlier user error", async () => {
+    const { tree, store } = setup({
+      screen: true,
+      previousError: "Earlier upload failed",
+    });
+    try {
+      await renderer.act(flush);
+      expect(store.getState().user.error).toBe("Earlier upload failed");
+      expect(visibleAlerts(tree)).toHaveLength(0);
+    } finally {
+      renderer.act(() => tree.unmount());
+    }
+  });
+
+  it("keeps the upload failure alert contextual and dismissible", async () => {
+    jest.mocked(pickProfileImage).mockResolvedValueOnce({
+      uri: "file:///synthetic-avatar.jpg",
+      type: "image/jpeg",
+      name: "avatar.jpg",
+    });
+    jest.mocked(userAPI.uploadProfilePictureById)
+      .mockRejectedValueOnce(new Error("Upload unavailable"));
+    const { tree, store } = setup({ screen: true });
+    try {
+      await renderer.act(async () =>
+        button(tree.root, "Change profile picture").props.onPress(),
+      );
+      expect(store.getState().user.error).toBe("Upload unavailable");
+      expect(alertText(tree)).toEqual(["Upload Failed", "Upload unavailable", "OK"]);
+      renderer.act(() => button(visibleAlerts(tree)[0], "OK").props.onPress());
+      expect(visibleAlerts(tree)).toHaveLength(0);
+    } finally {
+      renderer.act(() => tree.unmount());
+    }
+  });
+
+  it("shows an error when a confirmed sign-out fails", async () => {
+    jest.mocked(userAPI.logout)
+      .mockRejectedValueOnce(new Error("Sign-out unavailable"));
+    const { tree } = setup({ screen: true });
+    try {
+      await renderer.act(flush);
+      renderer.act(() => button(tree.root, "Log Out").props.onPress());
+      await renderer.act(async () =>
+        button(visibleAlerts(tree)[0], "Log Out").props.onPress(),
+      );
+      expect(alertText(tree)).toEqual(["Error", "Sign-out unavailable", "OK"]);
+    } finally {
+      renderer.act(() => tree.unmount());
+    }
+  });
 });
 
 describe("new bank linking capability", () => {
