@@ -28,6 +28,7 @@ import TransactionHeader from "@/components/transaction/TransactionHeader";
 import FundleafSheet from "@/components/sheets/FundleafSheet";
 import apiClient from "@/config/apiClient";
 import { sessionGeneration } from "@/utils/session";
+import * as currencyConverter from "@/utils/currencyConverter";
 import userReducer from "@/store/slices/userSlice";
 import calendarReducer, { setMonthYear } from "@/store/slices/calendarSlice";
 import plaidReducer from "@/store/slices/plaidSlice";
@@ -612,6 +613,119 @@ describe("TransactionScreen", () => {
     });
 
     expect(renderedText("Edit Transaction")).toBe(true);
+  });
+
+  describe("net spending preview", () => {
+    beforeEach(() => {
+      (financialSummaryApi.fetchSummary as jest.Mock).mockResolvedValue({
+        success: true,
+        data: { totalAmount: 100, monthlyIncome: 200, actualIncome: 0, expectedIncome: 200 },
+      });
+      (transactionApi.create as jest.Mock).mockClear();
+      (transactionApi.update as jest.Mock).mockClear();
+    });
+
+    afterEach(() => {
+      expect(transactionApi.create).not.toHaveBeenCalled();
+      expect(transactionApi.update).not.toHaveBeenCalled();
+    });
+
+    const row = (tree: renderer.ReactTestRenderer) =>
+      tree.root.findAllByType(TouchableOpacity).find(
+        (button) => button.props.accessibilityLabel?.startsWith("Coffee, "),
+      )!;
+    const button = (tree: renderer.ReactTestRenderer, label: string) =>
+      tree.root.findAllByType(TouchableOpacity).find(
+        (control) => control.props.accessibilityLabel === label,
+      )!;
+    const press = async (control: renderer.ReactTestInstance) => {
+      await renderer.act(async () => control.props.onPress());
+    };
+    const enterAmount = async (tree: renderer.ReactTestRenderer, amount: string) => {
+      const input = tree.root.findAllByType(TextInput).find(
+        (control) => control.props.accessibilityLabel === "Transaction amount",
+      )!;
+      await renderer.act(async () => input.props.onChangeText(amount));
+    };
+    const sheetText = (tree: renderer.ReactTestRenderer) =>
+      tree.root.findAllByType(FundleafSheet).find(
+        (sheet) => ["Edit Transaction", "Add New Transaction"].includes(sheet.props.title),
+      )!.findAllByType(Text).map(
+        (node) => React.Children.toArray(node.props.children).join(""),
+      ).join("\n");
+
+    it("replaces the existing purchase amount in spending, percent and remaining income", async () => {
+      const { tree } = await setup({ transactions: [makeTx({ amount: 50 })] });
+      await press(row(tree));
+      expect(sheetText(tree)).toContain("$100.00 spent of $200.00 (50.0%)");
+      expect(sheetText(tree)).toContain("Remaining: $100.00");
+
+      await enterAmount(tree, "65");
+      expect(sheetText(tree)).toContain("$115.00 spent of $200.00 (57.5%)");
+      expect(sheetText(tree)).toContain("Remaining: $85.00");
+    });
+
+    it("uses the saved conversion until the original amount changes", async () => {
+      const rate = jest.spyOn(currencyConverter, "getExchangeRate").mockResolvedValue(2);
+      try {
+        const { tree } = await setup({
+          transactions: [makeTx({ amount: 50, originalAmount: 40, originalCurrency: "EUR" })],
+        });
+        await press(row(tree));
+        await until(() => sheetText(tree).includes("rate: 2.0000"));
+        expect(sheetText(tree)).toContain("$100.00 spent of $200.00 (50.0%)");
+
+        const pendingRate = gatedResponse(2);
+        rate.mockReturnValueOnce(pendingRate.promise);
+        await enterAmount(tree, "45");
+        expect(sheetText(tree)).not.toContain("spent of");
+        pendingRate.resolve(2);
+        await until(() => sheetText(tree).includes("$140.00 spent of $200.00 (70.0%)"));
+
+        rate.mockRejectedValueOnce(new Error("rate unavailable"));
+        await enterAmount(tree, "60");
+        await until(() => sheetText(tree).includes("Unable to fetch rate"));
+        expect(sheetText(tree)).not.toContain("spent of");
+      } finally {
+        rate.mockRestore();
+      }
+    });
+
+    it("only adds a prior-month expense after its date enters the selected UTC month", async () => {
+      const { tree } = await setup({
+        transactions: [makeTx({ amount: 50, date: "2026-02-01T00:30:00+01:00" })],
+      });
+      await press(row(tree));
+      expect(sheetText(tree)).not.toContain("spent of");
+
+      await press(button(tree, "Next day"));
+      expect(sheetText(tree)).toContain("$150.00 spent of $200.00 (75.0%)");
+    });
+
+    it.each([
+      ["a transfer", { amount: 50, isTransfer: true }],
+      ["an expense credit", { amount: -50 }],
+    ])("does not show a numerical purchase projection for %s", async (_label, overrides) => {
+      const { tree } = await setup({ transactions: [makeTx(overrides)] });
+      await press(row(tree));
+      expect(sheetText(tree)).not.toContain("spent of");
+    });
+
+    it("adds a new expense to this month's existing spending", async () => {
+      const { tree } = await setup();
+      await press(button(tree, "New Transaction"));
+      await enterAmount(tree, "50");
+      expect(sheetText(tree)).toContain("$150.00 spent of $200.00 (75.0%)");
+    });
+
+    it("does not subtract previously saved income when previewing it as an expense", async () => {
+      const { tree } = await setup({
+        transactions: [makeTx({ amount: 50, type: TransactionType.INCOME })],
+      });
+      await press(row(tree));
+      await press(button(tree, "Expense transaction"));
+      expect(sheetText(tree)).toContain("$150.00 spent of $200.00 (75.0%)");
+    });
   });
 
   it("shows the delete confirmation on long-press", async () => {
