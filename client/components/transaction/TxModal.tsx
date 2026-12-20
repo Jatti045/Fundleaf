@@ -7,7 +7,6 @@ import {
   useAppDispatch,
   useBudgets,
   useTheme,
-  useFinancialSummary,
   useTransactionMutationStatus,
 } from "@/hooks/useRedux";
 import { useThemedAlert } from "@/utils/themedAlert";
@@ -23,6 +22,7 @@ import {
 import DateTimePicker from "@react-native-community/datetimepicker";
 import React, { useState } from "react";
 import { capitalizeFirst } from "@/utils/helper";
+import { sumAmountsCents } from "@/utils/transaction/helpers";
 import { useTransactionDraft } from "@/hooks/transaction/useTransactionDraft";
 import {
   CURRENCIES,
@@ -45,7 +45,6 @@ function TransactionModal({
   const dispatch = useAppDispatch();
   const [resettingClassification, setResettingClassification] = useState(false);
   const budgets = useBudgets();
-  const financialSummary = useFinancialSummary();
   const { THEME } = useTheme();
   const { isAdding, isEditing } = useTransactionMutationStatus();
   const saving = isAdding || isEditing;
@@ -64,20 +63,48 @@ function TransactionModal({
     userCurrency,
     type,
     setType,
+    currentMonth,
+    currentYear,
     monthStartDate,
     monthEndDate,
     handleCreateTransaction,
     dirty, setDirty, showPicker, setShowPicker, showCurrencyPicker, setShowCurrencyPicker, conversionPreview, isCalculatingConversion, convertedAmountForPreview,
     handleUpdateTransaction,
   } = useTransactionDraft(openSheet, editingTransaction, onClose);
+  const { currentData: financialSummary } = api.useGetFinancialSummaryQuery({
+    currentMonth,
+    currentYear,
+  });
 
   const monthlyIncome = Number(financialSummary?.monthlyIncome ?? 0);
   const isMovement = Boolean(editingTransaction?.isTransfer);
   const isBudgetedExpense = !isMovement && type === TransactionType.EXPENSE;
+  const isSelectedMonth = (date: Date) =>
+    date.getUTCMonth() === currentMonth && date.getUTCFullYear() === currentYear;
+  const savedAmount = Number(editingTransaction?.amount ?? 0);
+  const isSavedExpense = editingTransaction != null &&
+    (editingTransaction.type ?? TransactionType.EXPENSE).toUpperCase() === TransactionType.EXPENSE;
+  const replacesSavedExpense = isSavedExpense &&
+    isSelectedMonth(new Date(editingTransaction.date));
+  const keepsSavedValuation = editingTransaction != null &&
+    Number(editingTransaction.originalAmount ?? savedAmount) === Number(txAmount) &&
+    (editingTransaction.originalCurrency || editingTransaction.baseCurrency || userCurrency) === txCurrency &&
+    (editingTransaction.baseCurrency || userCurrency) === userCurrency;
+
+  const draftAmount = keepsSavedValuation ? savedAmount : convertedAmountForPreview;
+  const hasDraftAmount = Number.isFinite(draftAmount) && draftAmount > 0;
+  const showSpendingPreview = isBudgetedExpense && financialSummary &&
+    isSelectedMonth(txDate) && !(isSavedExpense && savedAmount < 0) &&
+    (!editingTransaction || monthlyIncome <= 0 || hasDraftAmount);
+
   const currentMonthSpent = Number(financialSummary?.totalAmount ?? 0);
-  const pendingAmount = Number(convertedAmountForPreview || 0);
-  const projectedSpent =
-    currentMonthSpent + (pendingAmount > 0 ? pendingAmount : 0);
+  // The summary already includes the saved expense's reporting amount.
+  const spendingChange =
+    (hasDraftAmount ? draftAmount : 0) - (replacesSavedExpense ? savedAmount : 0);
+  const projectedSpent = sumAmountsCents([
+    { amount: currentMonthSpent },
+    { amount: spendingChange },
+  ]);
   const projectedRemaining = monthlyIncome - projectedSpent;
   const projectedPercent =
     monthlyIncome > 0 ? (projectedSpent / monthlyIncome) * 100 : 0;
@@ -215,7 +242,7 @@ function TransactionModal({
             keyboardType="decimal-pad"
           />
 
-          {isBudgetedExpense && (
+          {showSpendingPreview && (
             <View
               style={{
                 marginTop: 10,
@@ -237,7 +264,8 @@ function TransactionModal({
                     Net spending preview
                   </Text>
                   <Text style={{ color: THEME.textSecondary, marginTop: 4 }}>
-                    After this purchase: {getCurrencySymbol(userCurrency)}
+                    {editingTransaction ? "After this edit: " : "After this purchase: "}
+                    {getCurrencySymbol(userCurrency)}
                     {projectedSpent.toFixed(2)} spent of{" "}
                     {getCurrencySymbol(userCurrency)}
                     {monthlyIncome.toFixed(2)} ({projectedPercent.toFixed(1)}%).

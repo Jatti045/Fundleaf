@@ -13,7 +13,10 @@ export function useTransactionDraft(openSheet: boolean, editingTransaction: any,
     null,
   );
   const [isCalculatingConversion, setIsCalculatingConversion] = useState(false);
-  const [convertedAmountForPreview, setConvertedAmountForPreview] = useState(0);
+  const [convertedPreview, setConvertedPreview] = useState<{
+    key: string;
+    amount: number;
+  } | null>(null);
 
   const {
     setTxName,
@@ -29,6 +32,11 @@ export function useTransactionDraft(openSheet: boolean, editingTransaction: any,
     monthEndDate,
     clearCreateSubmission,
   } = operations;
+
+  const conversionKey = `${txCurrency}:${userCurrency}:${txAmount}`;
+  const convertedAmountForPreview = txCurrency === userCurrency
+    ? Number(txAmount)
+    : convertedPreview?.key === conversionKey ? convertedPreview.amount : 0;
 
   const earliest = monthStartDate.getTime();
   const latest = monthEndDate.getTime();
@@ -73,7 +81,6 @@ export function useTransactionDraft(openSheet: boolean, editingTransaction: any,
     if (txCurrency === userCurrency || !txAmount || Number(txAmount) <= 0) {
       setIsCalculatingConversion(false);
       setConversionPreview(null);
-      setConvertedAmountForPreview(Number(txAmount || 0));
       return;
     }
     let cancelled = false;
@@ -83,7 +90,7 @@ export function useTransactionDraft(openSheet: boolean, editingTransaction: any,
         const rate = await getExchangeRate(txCurrency, userCurrency);
         if (!cancelled) {
           const converted = (Number(txAmount) * rate).toFixed(2);
-          setConvertedAmountForPreview(Number(converted));
+          setConvertedPreview({ key: conversionKey, amount: Number(converted) });
           setConversionPreview(
             `≈ ${getCurrencySymbol(userCurrency)}${converted} ${userCurrency} (rate: ${rate.toFixed(4)})`,
           );
@@ -91,7 +98,7 @@ export function useTransactionDraft(openSheet: boolean, editingTransaction: any,
         }
       } catch {
         if (!cancelled) {
-          setConvertedAmountForPreview(0);
+          setConvertedPreview(null);
           setConversionPreview("Unable to fetch rate");
           setIsCalculatingConversion(false);
         }
@@ -100,7 +107,7 @@ export function useTransactionDraft(openSheet: boolean, editingTransaction: any,
     return () => {
       cancelled = true;
     };
-  }, [txAmount, txCurrency, userCurrency]);
+  }, [txAmount, txCurrency, userCurrency, conversionKey]);
 
   return { ...operations, dirty, setDirty, showPicker, setShowPicker, showCurrencyPicker, setShowCurrencyPicker, conversionPreview, isCalculatingConversion, convertedAmountForPreview };
 }
