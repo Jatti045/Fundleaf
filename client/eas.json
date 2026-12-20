@@ -1,6 +1,6 @@
 {
   "cli": {
-    "appVersionSource": "local"
+    "appVersionSource": "remote"
   },
   "build": {
     "development": {
@@ -21,12 +21,25 @@
         "buildType": "app-bundle"
       },
       "autoIncrement": false
+    },
+    "closed-testing": {
+      "extends": "production",
+      "environment": "production",
+      "android": {
+        "autoIncrement": true
+      }
     }
   },
   "submit": {
     "production": {
       "android": {
         "serviceAccountKeyPath": "./keys/play-service-account.json"
+      }
+    },
+    "closed-testing": {
+      "android": {
+        "track": "alpha",
+        "releaseStatus": "completed"
       }
     }
   }
