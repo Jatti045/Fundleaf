@@ -69,6 +69,19 @@ Set these variables in the backend's hosting environment, or in the untracked `f
 
 An unset, blank, invalid, or unmatched owner UUID blocks new links in Production and in the legacy Development environment. Users can still manage their existing Items, and public signup and manual tracking remain available. Local Sandbox linking continues to work with Sandbox credentials and no owner UUID.
 
+## Android closed testing
+
+From the repository root, run:
+
+```bash
+cd client
+npm run build:android
+```
+
+Run this from the revision you intend to ship, while signed in to the Fundleaf Expo project. This builds an Android App Bundle and submits it to **Google Play → Closed testing → Alpha** using the Expo-managed Play credential. It does not promote to public production. Follow the EAS submission link, then check that the matching version code is available to selected testers in Play Console.
+
+For a build without an upload, use `npm run build:android:only` from `client`. EAS owns the build numbers for EAS builds, and the closed-testing profile increments the Android version code. Update the user-facing version separately in `client/app.json` when needed.
+
 ## Verification
 
 From `client/`:
