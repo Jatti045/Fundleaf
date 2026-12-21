@@ -5,12 +5,14 @@ import com.fintechapp.fintech_api.dto.financialSummary.FinancialSummaryResponse;
 import com.fintechapp.fintech_api.service.FinancialSummaryService;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Exposes month-scoped financial aggregates. Aggregates live here — not on the transaction
@@ -43,10 +45,12 @@ public class FinancialSummaryController {
     Integer month = parseInteger(monthRaw);
     Integer year = parseInteger(yearRaw);
 
-    if (month == null || year == null || month < 0 || month > 11 || year <= 0) {
+    if (monthRaw == null && yearRaw == null) {
       LocalDate utcNow = LocalDate.now(ZoneOffset.UTC);
       month = utcNow.getMonthValue() - 1;
       year = utcNow.getYear();
+    } else if (month == null || year == null || month < 0 || month > 11 || year <= 0) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid month or year");
     }
 
     return new int[] {year, month};

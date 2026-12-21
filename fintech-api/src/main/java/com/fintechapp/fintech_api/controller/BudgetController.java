@@ -7,6 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.server.ResponseStatusException;
 import jakarta.validation.Valid;
 
 import com.fintechapp.fintech_api.dto.budget.ApplyBudgetSuggestionsResponse;
@@ -93,14 +94,16 @@ public class BudgetController {
         return budgetService.applyBudgetSuggestions(authenticatedUser, request);
     }
 
-    /** Resolves month/year, defaulting to the current UTC month when absent/invalid. */
+    /** Resolves month/year, defaulting to the current UTC month when both parameters are absent. */
     private int[] resolveMonthYear(String yearRaw, String monthRaw) {
         Integer month = parseInteger(monthRaw);
         Integer year = parseInteger(yearRaw);
-        if (month == null || year == null || month < 0 || month > 11 || year <= 0) {
+        if (monthRaw == null && yearRaw == null) {
             LocalDate utcNow = LocalDate.now(ZoneOffset.UTC);
             month = utcNow.getMonthValue() - 1;
             year = utcNow.getYear();
+        } else if (month == null || year == null || month < 0 || month > 11 || year <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid month or year");
         }
         return new int[] { year, month };
     }
