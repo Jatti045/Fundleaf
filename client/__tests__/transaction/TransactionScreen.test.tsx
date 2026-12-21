@@ -690,7 +690,17 @@ describe("TransactionScreen", () => {
       });
     });
 
-    it.each(["abc", "-2", "0", "0.001", "1000001"])(
+    it("preserves an out-of-range saved amount when renaming", async () => {
+      const { field, save } = await openRefund({ amount: -1000001 });
+      await renderer.act(async () =>
+        field("Transaction name").props.onChangeText("Renamed synthetic refund"),
+      );
+      await save();
+
+      expect(update).toHaveBeenCalledWith("t-1", { name: "Renamed synthetic refund" });
+    });
+
+    it.each(["abc", "-2", "0", "0.001", "1000001", "0x21", "1e2", "0x20"])(
       "keeps the editor open for invalid replacement amount %s",
       async (amount) => {
         const { control, field, save } = await openRefund();

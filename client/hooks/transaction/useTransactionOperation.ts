@@ -198,13 +198,18 @@ export const useTransactionOperations = () => {
       const existingOriginalAmount = Math.abs(
         editingTransaction.originalAmount ?? editingTransaction.amount,
       );
-      const amount = Number(txAmount);
+      const amountText = txAmount.trim();
+      const amount = Number(amountText);
       const moneyChanged =
         existingOriginalAmount !== amount || existingOriginalCurrency !== txCurrency;
+      const amountTextChanged = String(existingOriginalAmount) !== amountText;
 
+      // Validate pasted text even when it coerces to the saved amount.
       if (
-        moneyChanged &&
-        (amount < 0.01 || !validateTransactionAmount(txAmount).valid)
+        (moneyChanged || amountTextChanged) &&
+        (!/^\+?(?:\d+(?:\.\d*)?|\.\d+)$/.test(amountText) ||
+          amount < 0.01 ||
+          !validateTransactionAmount(amountText).valid)
       ) {
         showAlert({
           title: "Invalid Amount",
