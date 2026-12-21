@@ -84,6 +84,7 @@ function TransactionModal({
   const savedAmount = Number(editingTransaction?.amount ?? 0);
   const isSavedExpense = editingTransaction != null &&
     (editingTransaction.type ?? TransactionType.EXPENSE).toUpperCase() === TransactionType.EXPENSE;
+  const isExpenseCredit = isSavedExpense && savedAmount < 0;
   const replacesSavedExpense = isSavedExpense &&
     isSelectedMonth(new Date(editingTransaction.date));
   const keepsSavedValuation = editingTransaction != null &&
@@ -94,7 +95,7 @@ function TransactionModal({
   const draftAmount = keepsSavedValuation ? savedAmount : convertedAmountForPreview;
   const hasDraftAmount = Number.isFinite(draftAmount) && draftAmount > 0;
   const showSpendingPreview = isBudgetedExpense && financialSummary &&
-    isSelectedMonth(txDate) && !(isSavedExpense && savedAmount < 0) &&
+    isSelectedMonth(txDate) && !isExpenseCredit &&
     (!editingTransaction || monthlyIncome <= 0 || hasDraftAmount);
 
   const currentMonthSpent = Number(financialSummary?.totalAmount ?? 0);
@@ -153,6 +154,15 @@ function TransactionModal({
             {editingTransaction.isCreditCardPayment
               ? "Spending includes recorded purchases. Purchases on an unconnected card may be missing."
               : "Transfers stay in your transaction history and are excluded from spending and income."}
+          </Text>
+        </View>
+      ) : isExpenseCredit ? (
+        <View style={{ gap: BRAND.spacing.xs, marginBottom: BRAND.spacing.sm }}>
+          <Text style={{ color: THEME.textPrimary, fontWeight: "700" }}>
+            Expense credit
+          </Text>
+          <Text style={{ color: THEME.textSecondary }}>
+            This amount reduces your spending.
           </Text>
         </View>
       ) : (
