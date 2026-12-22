@@ -615,6 +615,105 @@ describe("TransactionScreen", () => {
     expect(renderedText("Edit Transaction")).toBe(true);
   });
 
+  describe("editing an expense credit", () => {
+    const update = transactionApi.update as jest.Mock;
+    let exchangeRate: jest.SpiedFunction<typeof currencyConverter.getExchangeRate>;
+
+    beforeEach(() => {
+      update.mockReset();
+      update.mockResolvedValue({ success: true, data: {} });
+      exchangeRate = jest.spyOn(currencyConverter, "getExchangeRate").mockResolvedValue(2);
+    });
+
+    afterEach(() => exchangeRate.mockRestore());
+
+    async function openRefund(snapshot: Partial<TransactionItem> = {}) {
+      const { tree } = await setup({
+        transactions: [makeTx({ name: "Synthetic refund", amount: -32, ...snapshot })],
+      });
+      const control = (label: string) =>
+        tree.root.findAllByType(TouchableOpacity).find(
+          (node) => node.props.accessibilityLabel?.startsWith(label),
+        );
+      const field = (label: string) =>
+        tree.root.findAllByType(TextInput).find(
+          (node) => node.props.accessibilityLabel === label,
+        )!;
+
+      await renderer.act(async () => control("Synthetic refund, ")!.props.onPress());
+      return {
+        control,
+        field,
+        save: () => renderer.act(async () => control("Update Transaction")!.props.onPress()),
+      };
+    }
+
+    it("sends no mutation for an untouched legacy credit", async () => {
+      const { save } = await openRefund();
+      await save();
+
+      expect(update).not.toHaveBeenCalled();
+      expect(renderedText("No changes detected")).toBe(true);
+    });
+
+    it.each([
+      { kind: "legacy", snapshot: {}, displayedAmount: "32" },
+      {
+        kind: "foreign currency",
+        snapshot: { originalAmount: 27, originalCurrency: "EUR" },
+        displayedAmount: "27",
+      },
+    ])("preserves the valuation when renaming a $kind credit", async ({ snapshot, displayedAmount }) => {
+      const { control, field, save } = await openRefund(snapshot);
+      expect(field("Transaction amount").props.value).toBe(displayedAmount);
+      const offersIncome = Boolean(control("Income transaction"));
+
+      await renderer.act(async () =>
+        field("Transaction name").props.onChangeText("Renamed synthetic refund"),
+      );
+      await save();
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenCalledWith("t-1", { name: "Renamed synthetic refund" });
+      expect(renderedText("Expense credit")).toBe(true);
+      expect(offersIncome).toBe(false);
+    });
+
+    it("sends positive input amounts for the API to apply as a credit", async () => {
+      const { field, save } = await openRefund();
+      await renderer.act(async () => field("Transaction amount").props.onChangeText("29.50"));
+      await save();
+      expect(update).toHaveBeenCalledWith("t-1", {
+        amount: 29.5,
+        originalAmount: 29.5,
+        originalCurrency: "USD",
+        baseCurrency: "USD",
+      });
+    });
+
+    it("preserves an out-of-range saved amount when renaming", async () => {
+      const { field, save } = await openRefund({ amount: -1000001 });
+      await renderer.act(async () =>
+        field("Transaction name").props.onChangeText("Renamed synthetic refund"),
+      );
+      await save();
+
+      expect(update).toHaveBeenCalledWith("t-1", { name: "Renamed synthetic refund" });
+    });
+
+    it.each(["abc", "-2", "0", "0.001", "1000001", "0x21", "1e2", "0x20"])(
+      "keeps the editor open for invalid replacement amount %s",
+      async (amount) => {
+        const { control, field, save } = await openRefund();
+        await renderer.act(async () => field("Transaction amount").props.onChangeText(amount));
+        await save();
+
+        expect(update).not.toHaveBeenCalled();
+        expect(control("Update Transaction")).toBeDefined();
+        expect(renderedText("Invalid Amount")).toBe(true);
+      },
+    );
+  });
+
   describe("net spending preview", () => {
     beforeEach(() => {
       (financialSummaryApi.fetchSummary as jest.Mock).mockResolvedValue({

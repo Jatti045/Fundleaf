@@ -193,9 +193,30 @@ export const useTransactionOperations = () => {
         editingTransaction.originalCurrency ||
         editingTransaction.baseCurrency ||
         userCurrency;
-      const existingOriginalAmount = Number(
+      // The input uses a magnitude, even when an older credit has only a
+      // signed reporting amount. The API applies the saved credit direction.
+      const existingOriginalAmount = Math.abs(
         editingTransaction.originalAmount ?? editingTransaction.amount,
       );
+      const amountText = txAmount.trim();
+      const amount = Number(amountText);
+      const moneyChanged =
+        existingOriginalAmount !== amount || existingOriginalCurrency !== txCurrency;
+      const amountTextChanged = String(existingOriginalAmount) !== amountText;
+
+      // Validate pasted text even when it coerces to the saved amount.
+      if (
+        (moneyChanged || amountTextChanged) &&
+        (!/^\+?(?:\d+(?:\.\d*)?|\.\d+)$/.test(amountText) ||
+          amount < 0.01 ||
+          !validateTransactionAmount(amountText).valid)
+      ) {
+        showAlert({
+          title: "Invalid Amount",
+          message: `Amount must be between ${getCurrencySymbol(txCurrency)}0.01 and ${formatCurrency(MAX_TRANSACTION_AMOUNT, txCurrency)}.`,
+        });
+        return;
+      }
 
       const existingBudgetId =
         editingTransaction.budgetId ?? editingTransaction.budget?.id ?? "";
@@ -209,12 +230,11 @@ export const useTransactionOperations = () => {
 
       const noChange =
         editingTransaction.name === txName.trim() &&
-        existingOriginalAmount === Number(txAmount) &&
+        !moneyChanged &&
         !budgetChanged &&
         !categoryChanged &&
         new Date(editingTransaction.date).toISOString() ===
           txDate.toISOString() &&
-        existingOriginalCurrency === txCurrency &&
         (editingTransaction.type || "EXPENSE") === type;
 
       if (noChange) {
@@ -225,18 +245,10 @@ export const useTransactionOperations = () => {
         return;
       }
 
-      // The API owns conversion; send the original user-entered amount.
-      const finalAmount = Number(txAmount);
-      const originalCurrency = txCurrency;
-      const originalAmount = Number(txAmount);
-      const baseCurrency = userCurrency;
-
       // Build a partial update with only changed fields to minimise payload size
       const updates: any = {};
       if (editingTransaction.name !== txName.trim())
         updates.name = txName.trim();
-      if (existingOriginalAmount !== finalAmount)
-        updates.amount = finalAmount;
       if ((editingTransaction.type || "EXPENSE") !== type) updates.type = type;
       if (budgetChanged) updates.budgetId = selectedBudgetId || null;
       if (categoryChanged) updates.category = selectedCategory;
@@ -245,23 +257,13 @@ export const useTransactionOperations = () => {
       )
         updates.date = txDate.toISOString();
 
-      const currencySnapshotChanged =
-        (editingTransaction.originalCurrency ||
-          editingTransaction.baseCurrency) !== originalCurrency ||
-        Number(
-          editingTransaction.originalAmount ?? editingTransaction.amount,
-        ) !== originalAmount ||
-        (editingTransaction.baseCurrency || userCurrency) !== baseCurrency;
-
-      // Always send currency snapshot when amount/currency changed.
-      if (
-        existingOriginalAmount !== finalAmount ||
-        currencySnapshotChanged
-      ) {
-        updates.baseCurrency = baseCurrency;
-        updates.originalCurrency = originalCurrency;
-        updates.originalAmount = originalAmount;
-        updates.amount = finalAmount;
+      // Send money fields only for a deliberate edit so the API can keep
+      // the stored valuation on metadata-only updates.
+      if (moneyChanged) {
+        updates.baseCurrency = userCurrency;
+        updates.originalCurrency = txCurrency;
+        updates.originalAmount = amount;
+        updates.amount = amount;
       }
 
       // Invalidate both the month the transaction is leaving and the one it
