@@ -11,6 +11,7 @@ import { useAppDispatch, useAuth } from "@/hooks/useRedux";
 import { useThemedAlert } from "@/utils/themedAlert";
 import { logger } from "@/utils/logger";
 import {
+  setBillRemindersEnabled,
   setPurchaseRemindersEnabled,
   setNotificationPermissionStatus,
   persistNotificationPreferences,
@@ -54,6 +55,7 @@ export function useNotificationOnboarding() {
     // Preference reflects what the OS actually allows so we never claim
     // notifications are enabled when permission was denied.
     dispatch(setPurchaseRemindersEnabled(granted));
+    dispatch(setBillRemindersEnabled(granted));
     await persistNotificationPreferences({
       purchaseRemindersEnabled: granted,
       billRemindersEnabled: granted,
