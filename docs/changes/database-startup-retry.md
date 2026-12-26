@@ -18,7 +18,7 @@ Level 3 architecture review and implementation against 3588f59. The trace reache
 
 ## Verification
 
-AC-1 and AC-2 passed in DatabaseStartupTest on Java 17 with a synthetic TLS EOF equivalent and a continuously failing datasource. The tests bind the checked-in Hikari properties and shorten checkout time for execution. 32 architecture tests passed on the base. No live Render access or production database test.
+AC-1 and AC-2 passed in DatabaseStartupTest on Java 17 with a synthetic TLS EOF equivalent and a continuously failing datasource. The tests bind the checked-in Hikari properties and shorten checkout time for execution. 32 architecture tests passed on 63c5b1d alongside both regression tests. No live Render access or production database test.
 
 ## Risks, rollout and rollback
 
@@ -26,4 +26,4 @@ Permanent configuration errors can take longer to surface. Check the endpoint an
 
 ## Independent review and disposition
 
-AC-1 and AC-2 passed in DatabaseStartupTest on Java 17 with a synthetic TLS EOF equivalent and a continuously failing datasource. The tests bind the checked-in Hikari properties and shorten checkout time for execution. 32 architecture tests passed on the base. No live Render access or production database test.
+Independent review of 63c5b1d against 3588f59 found no code blockers. Corrected the duplicated verification paragraph here. The user authorized merge subject to verification. See PR #109 for final checks.
