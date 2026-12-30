@@ -34,6 +34,8 @@ Treat these as checkpoints in the same assessment. Reuse evidence across stages 
 4. Verify candidate findings against code paths, migrations, constraints and test assertions. Trace rollback, concurrency, ownership and compatibility where relevant. Report unproven risks with the evidence needed to resolve them.
 5. Rank material findings by consequence. Recommend the smallest coherent fix, describe trade-offs, and sequence dependent work. Identify merge blockers explicitly for PRs.
 
+Apply the root navigation guidance to trace change impact. Ask what complexity a deep module hides behind a small cohesive interface. Compare a concrete change with and without the boundary, including caller knowledge, testing cost and failure modes. Reject pass-through abstractions without a clear benefit. Optional aids include codebase-design for interfaces, domain-modeling for ambiguous terms, architecture for decision records and tech-debt for prioritization.
+
 ## Dimensions
 
 | Dimension | Inspect when relevant |

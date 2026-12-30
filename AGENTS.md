@@ -18,6 +18,10 @@ Implementation owns the change lifecycle. Pull request review owns independent r
 
 For substantial work, state the workflows applied, the architecture review level, key constraints and planned verification. Record consequential assessment results and limitations in the Engineering Change Record when required.
 
+Use direct inspection for trivial work and targeted symbol search by default. Before broad scans, use an existing fresh, approved local Graphify index for relevant callers, coupling and impact only where it adds value. [The evaluation](docs/engineering/graphify.md) rejected routine indexing. If missing, stale or incomplete, continue with targeted search and disclose relevant limits. Confirm consequential findings in source, tests, configuration and migrations.
+
+Optional skills supplement these workflows when available. Never use Ponytail task-to-pr for scheduled work. Keep implementation, independent review and integration separate.
+
 ## Project and sources of truth
 
 Fundleaf helps people track transactions, budgets and income, view financial summaries, and connect bank accounts. The mobile app presents those workflows. The backend owns authorization, financial rules, durable state and provider coordination.
