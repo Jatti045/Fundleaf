@@ -1,5 +1,5 @@
 /**
- * useNotificationOnboarding hook tests.
+ * Notification onboarding and Profile preference tests.
  *
  * Covers the one-time, optional notification prompt shown after account
  * creation: it appears only when the signup flag is pending, enabling requests
@@ -15,21 +15,31 @@ import renderer from "react-test-renderer";
 import { Provider } from "react-redux";
 import { configureStore } from "@reduxjs/toolkit";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { AlertProvider } from "@/utils/themedAlert";
-import { Text } from "react-native";
+import { AlertProvider, useThemedAlert } from "@/utils/themedAlert";
+import { Switch, Text, TouchableOpacity } from "react-native";
+import NotificationOnboardingModal from "@/components/onboarding/NotificationOnboardingModal";
+import NotificationsCard from "@/components/profile/NotificationsCard";
+import { useProfileNotifications } from "@/hooks/profile/useProfileNotifications";
 import { useNotificationOnboarding } from "@/hooks/useNotificationOnboarding";
-import notificationReducer from "@/store/slices/notificationSlice";
+import notificationReducer, {
+  setBillRemindersEnabled,
+  setPurchaseRemindersEnabled,
+} from "@/store/slices/notificationSlice";
 import userReducer from "@/store/slices/userSlice";
 import themeReducer from "@/store/slices/themeSlice";
-import { NOTIFICATION_ONBOARDING_STORAGE_KEY } from "@/constants/notifications";
+import {
+  NOTIFICATION_ONBOARDING_STORAGE_KEY,
+  NOTIFICATION_PREFERENCES_STORAGE_KEY,
+} from "@/constants/notifications";
 import {
   __getScheduled,
   __resetNotifications,
+  __setPermissions,
 } from "../../__mocks__/expo-notifications";
 
-type Onboarding = ReturnType<typeof useNotificationOnboarding>;
+let tree: renderer.ReactTestRenderer;
 
-function setup() {
+function setup({ remindersEnabled = true } = {}) {
   const store = configureStore({
     reducer: {
       user: userReducer,
@@ -47,15 +57,34 @@ function setup() {
       theme: themeReducer(undefined, { type: "__init" }) as never,
     },
   });
-  const captured: { current: Onboarding | null } = { current: null };
+  store.dispatch(setPurchaseRemindersEnabled(remindersEnabled));
+  store.dispatch(setBillRemindersEnabled(remindersEnabled));
 
   function Harness() {
-    captured.current = useNotificationOnboarding();
-    return null;
+    const onboarding = useNotificationOnboarding();
+    const { showAlert } = useThemedAlert();
+    const settings = useProfileNotifications(showAlert);
+    return (
+      <>
+        <NotificationOnboardingModal
+          visible={onboarding.visible}
+          onEnable={onboarding.handleEnable}
+          onDecline={onboarding.handleDecline}
+        />
+        <NotificationsCard
+          purchaseRemindersEnabled={settings.purchaseRemindersEnabled}
+          billRemindersEnabled={settings.billRemindersEnabled}
+          notificationPermissionDenied={settings.notificationPermissionDenied}
+          onTogglePurchaseReminders={settings.handleTogglePurchaseReminders}
+          onToggleBillReminders={settings.handleToggleBillReminders}
+          onOpenSettings={settings.openNotificationSettings}
+        />
+      </>
+    );
   }
 
   renderer.act(() => {
-    renderer.create(
+    tree = renderer.create(
       <Provider store={store}>
         <AlertProvider>
           <Harness />
@@ -64,13 +93,30 @@ function setup() {
     );
   });
 
-  return { captured, store };
+  return store;
 }
 
 /** Lets pending microtasks (async flag reads) settle. */
 const flush = async () => {
   await renderer.act(async () => {});
 };
+
+function onboardingButton(label: string) {
+  return tree.root.findAllByType(TouchableOpacity).find((button) =>
+    button.findAllByType(Text).some((text) => text.props.children === label),
+  );
+}
+
+function reminderSwitch(label: string) {
+  return tree.root.findAllByType(Switch).find(
+    (control) => control.props.accessibilityLabel === label,
+  )!;
+}
+
+async function savedPreferences() {
+  const raw = await AsyncStorage.getItem(NOTIFICATION_PREFERENCES_STORAGE_KEY);
+  return JSON.parse(raw ?? "{}");
+}
 
 function renderedText(matches: string) {
   return (Text as jest.Mock).mock.calls.some((call) => {
@@ -88,53 +134,103 @@ beforeEach(async () => {
   await AsyncStorage.clear();
 });
 
-describe("useNotificationOnboarding", () => {
+afterEach(() => {
+  renderer.act(() => tree.unmount());
+});
+
+describe("Notification onboarding", () => {
   it("shows the prompt when the signup flag is pending", async () => {
     await AsyncStorage.setItem(NOTIFICATION_ONBOARDING_STORAGE_KEY, "1");
-    const { captured } = setup();
+    setup();
     await flush();
-    expect(captured.current!.visible).toBe(true);
+    expect(onboardingButton("Not now")).toBeDefined();
   });
 
   it("does not show the prompt without the pending flag", async () => {
-    const { captured } = setup();
+    setup();
     await flush();
-    expect(captured.current!.visible).toBe(false);
+    expect(onboardingButton("Not now")).toBeUndefined();
   });
 
-  it("enables reminders and clears the flag when accepted and permission is granted", async () => {
+  it("enables both reminders and clears the flag when permission is granted", async () => {
     await AsyncStorage.setItem(NOTIFICATION_ONBOARDING_STORAGE_KEY, "1");
-    const { captured, store } = setup();
+    setup({ remindersEnabled: false });
     await flush();
-    expect(captured.current!.visible).toBe(true);
 
     await renderer.act(async () => {
-      await captured.current!.handleEnable();
+      await onboardingButton("Enable notifications")!.props.onPress();
     });
 
-    expect(store.getState().notifications.purchaseRemindersEnabled).toBe(true);
+    expect(reminderSwitch("Purchase reminders").props.value).toBe(true);
+    expect(reminderSwitch("Upcoming bill reminders").props.value).toBe(true);
+    expect(await savedPreferences()).toMatchObject({
+      purchaseRemindersEnabled: true,
+      billRemindersEnabled: true,
+    });
     expect(
       await AsyncStorage.getItem(NOTIFICATION_ONBOARDING_STORAGE_KEY),
     ).toBeNull();
-    expect(captured.current!.visible).toBe(false);
+    expect(onboardingButton("Not now")).toBeUndefined();
     expect(__getScheduled().length).toBeGreaterThan(0);
   });
 
-  it("leaves reminders off and shows the friendly message when declined", async () => {
+  it("keeps both reminders off when the device denies permission", async () => {
+    __setPermissions({ granted: false, status: "denied", canAskAgain: false });
     await AsyncStorage.setItem(NOTIFICATION_ONBOARDING_STORAGE_KEY, "1");
-    const { captured, store } = setup();
+    const store = setup();
     await flush();
 
     await renderer.act(async () => {
-      await captured.current!.handleDecline();
+      await onboardingButton("Enable notifications")!.props.onPress();
     });
 
-    expect(store.getState().notifications.purchaseRemindersEnabled).toBe(false);
+    expect(store.getState().notifications).toMatchObject({
+      purchaseRemindersEnabled: false,
+      billRemindersEnabled: false,
+      permissionStatus: "denied",
+    });
+    expect(await savedPreferences()).toMatchObject({
+      purchaseRemindersEnabled: false,
+      billRemindersEnabled: false,
+    });
     expect(
       await AsyncStorage.getItem(NOTIFICATION_ONBOARDING_STORAGE_KEY),
     ).toBeNull();
-    expect(captured.current!.visible).toBe(false);
+    expect(onboardingButton("Not now")).toBeUndefined();
+    expect(__getScheduled()).toHaveLength(0);
+  });
+
+  it("shows both reminders off after declining and preserves the bill choice when changing purchases", async () => {
+    await AsyncStorage.setItem(NOTIFICATION_ONBOARDING_STORAGE_KEY, "1");
+    setup();
+    await flush();
+
+    await renderer.act(async () => {
+      await onboardingButton("Not now")!.props.onPress();
+    });
+
+    expect(reminderSwitch("Purchase reminders").props.value).toBe(false);
+    expect(reminderSwitch("Upcoming bill reminders").props.value).toBe(false);
+    expect(await savedPreferences()).toMatchObject({
+      purchaseRemindersEnabled: false,
+      billRemindersEnabled: false,
+    });
+    expect(
+      await AsyncStorage.getItem(NOTIFICATION_ONBOARDING_STORAGE_KEY),
+    ).toBeNull();
+    expect(onboardingButton("Not now")).toBeUndefined();
     expect(renderedText("No problem")).toBe(true);
-    expect(__getScheduled().length).toBe(0);
+    expect(__getScheduled()).toHaveLength(0);
+
+    await renderer.act(async () => {
+      await reminderSwitch("Purchase reminders").props.onValueChange(true);
+    });
+
+    expect(reminderSwitch("Purchase reminders").props.value).toBe(true);
+    expect(reminderSwitch("Upcoming bill reminders").props.value).toBe(false);
+    expect(await savedPreferences()).toMatchObject({
+      purchaseRemindersEnabled: true,
+      billRemindersEnabled: false,
+    });
   });
 });
