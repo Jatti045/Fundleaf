@@ -21,6 +21,8 @@ public interface TransactionRepository
 
         List<Transaction> findByUser_IdOrderByDateDesc(String userId);
 
+        boolean existsByUser_IdAndPlaidAccountId(String userId, String plaidAccountId);
+
         @Query("""
                 SELECT t FROM Transaction t WHERE t.user.id = :userId
                 ORDER BY t.date DESC, t.id ASC
