@@ -1,7 +1,7 @@
 import { fetch } from "expo/fetch";
 import { RESPONSES_RESOURCE } from "./chatgpt-oidc";
 import { responseError } from "./chatgpt-response";
-import { readJson, withTimeout } from "./chatgpt-http";
+import { readJson, withTimeout } from "./http";
 import { BuddyError, type BuddyModel } from "./types";
 
 export async function listChatGptModels(access: string, signal: AbortSignal) {

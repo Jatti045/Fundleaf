@@ -23,7 +23,8 @@ import { BuddyError, MAX_MESSAGES, type BuddyConnection, type BuddyModel, type B
 import { listChatGptModels } from "./chatgpt-models";
 import { buddyConsentState, readModelPreference, writeModelPreference } from "./preferences";
 import { requireBuddyAvailability } from "./availability";
-import { form, readJson, revokeChatGptGrants, withTimeout } from "./chatgpt-http";
+import { readJson, withTimeout } from "./http";
+import { form, revokeChatGptGrants } from "./chatgpt-http";
 import {
   blockBuddySharing, readBuddySharing, readBuddyVault, requireBuddySession, runBuddyOperation,
   saveBuddySharing, saveBuddyVault, selectedBuddyAccount, sharingScope,

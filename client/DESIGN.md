@@ -30,7 +30,7 @@ Use 20 dp page gutters, a 4 dp spacing grid, 48 dp touch targets, and hairlines 
 - Transaction search and creation share one row, with filters alongside the ledger. The category picker uses categories from transactions in the selected reporting month. Keep the virtualized list and original-currency references.
 - Budgets and Home use the same totals for spending within set limits and outside them. The Categories section surfaces every overspent category ahead of others. Forms identify the reporting month, and Month setup validates each selected limit before applying the batch.
 - Profile groups appearance and the color scheme separately from reporting currency and bank settings.
-- Finance Buddy keeps the composer below the conversation and above the keyboard. The header opens Profile → Finance Buddy, which has separate account and model sheets, a visible summary switch, and collapsed privacy details. The conversation follows new text only while the reader is near the bottom.
+- Finance Buddy keeps the composer below the conversation and above the keyboard. The header opens Profile → Finance Buddy, which groups providers by whether they need an API key. Cloud connections have separate credential and model sheets, a visible sharing switch and collapsed privacy details. On-device mode shows installation, progress and local summary controls in place. The conversation follows new text only while the reader is near the bottom.
 
 ## Motion
 

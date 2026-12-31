@@ -2,6 +2,8 @@ import React, { createContext, useContext, useEffect, useMemo, useState, type Re
 import { AppState } from "react-native";
 import { useUser } from "@/hooks/useRedux";
 import { sessionGeneration } from "@/utils/session";
+import { deviceRuntime } from "./device-runtime";
+import { createBuddyProvider } from "./provider";
 import { createChatGptProvider } from "./chatgpt-provider";
 import { isBuddyTabEnabled } from "./config";
 import { nativeBuddyAuth } from "./native-auth";
@@ -22,7 +24,9 @@ function ActiveSession({ owner, generation, period, children }: {
   period: Period;
   children: ReactNode;
 }) {
-  const provider = useMemo(() => createChatGptProvider(owner, generation), [owner, generation]);
+  const provider = useMemo(() => createBuddyProvider(
+    owner, generation, createChatGptProvider(owner, generation), deviceRuntime,
+  ), [owner, generation]);
   const buddy = useBuddy(provider, generation, period);
   const monthLabel = new Date(Date.UTC(period.currentYear, period.currentMonth)).toLocaleDateString(
     undefined, { month: "long", year: "numeric", timeZone: "UTC" },
