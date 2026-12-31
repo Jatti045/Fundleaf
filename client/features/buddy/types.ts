@@ -1,7 +1,21 @@
 export type BuddyMessage = { role: "user" | "assistant"; content: string; truncated?: boolean };
 export type BuddyStatus = "disconnected" | "plan_required" | "ineligible" | "reconnect" | "connected";
 export type BuddyAccount = { id: string; email?: string; status: BuddyStatus };
+export const KEY_PROVIDERS = ["anthropic", "openai", "mistral"] as const;
+export type KeyProvider = typeof KEY_PROVIDERS[number];
+export type BuddyMode = "chatgpt" | "device" | KeyProvider;
+export type DeviceState = "unsupported" | "missing" | "ready";
+export type InstallProgress = (percent: number) => void;
+export interface DeviceRuntime {
+  status(): Promise<DeviceState>;
+  install(signal: AbortSignal, progress: InstallProgress): Promise<void>;
+  remove(): Promise<void>;
+  generate(request: BuddyRequest): Promise<BuddyReply>;
+}
+
 export type BuddyConnection = {
+  mode?: BuddyMode;
+  device?: DeviceState;
   status: BuddyStatus;
   accountId?: string;
   email?: string;
@@ -21,6 +35,9 @@ export type BuddyRequest = {
 };
 
 export interface BuddyProvider {
+  install?(signal: AbortSignal, progress: InstallProgress): Promise<BuddyConnection>;
+  switchMode?(mode: BuddyMode): Promise<BuddyConnection>;
+  saveKey?(key: string, signal: AbortSignal): Promise<{ connection: BuddyConnection; models: BuddyModel[] }>;
   connection(): Promise<BuddyConnection>;
   connect(signal: AbortSignal, addAccount?: boolean): Promise<BuddyConnection>;
   selectAccount(accountId: string): Promise<BuddyConnection>;
@@ -36,7 +53,7 @@ export const MAX_REPLY_LENGTH = 6_000;
 export const MAX_MESSAGES = 7;
 
 export class BuddyError extends Error {
-  constructor(readonly code: "cancelled" | "connect" | "authorization" | "plan" | "policy" | "limit"
+  constructor(readonly code: "context_size" | "storage" | "download" | "device" | "api_key" | "cancelled" | "connect" | "authorization" | "plan" | "policy" | "limit"
     | "busy" | "temporary" | "response" | "disabled" | "model" | "models_unavailable" | "models_empty" | "sharing_required",
     readonly diagnostic?: { status: number; requestId?: string },
   ) {

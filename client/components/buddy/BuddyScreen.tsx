@@ -23,6 +23,8 @@ import { BUDDY_PROFILE_SECTION, isBuddyTabEnabled } from "@/features/buddy/confi
 import { MAX_QUESTION_LENGTH } from "@/features/buddy/types";
 import { useTheme } from "@/hooks/useRedux";
 
+import { DeviceControls, PROVIDERS } from "./BuddyProviders";
+
 const PROMPTS = [
   "Where did most of my money go?",
   "Which budgets need my attention?",
@@ -40,6 +42,7 @@ function BuddyConversation({ buddy }: { buddy: NonNullable<ReturnType<typeof use
   const scroll = useRef<ScrollView>(null);
   const input = useRef<TextInput>(null);
   const connected = buddy.connection?.status === "connected";
+  const provider = PROVIDERS[buddy.mode].label;
   const followLatest = useRef(true);
   const { actions } = buddy;
   const canSend = actions.send;
@@ -57,7 +60,7 @@ function BuddyConversation({ buddy }: { buddy: NonNullable<ReturnType<typeof use
             </Pressable>
           </View>
         } />
-        <Text style={[TYPE.caption, { color: THEME.textSecondary }]}>{buddy.monthLabel}</Text>
+        <Text style={[TYPE.caption, { color: THEME.textSecondary }]}>{buddy.monthLabel} · {provider}</Text>
       </View>
 
       <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" style={styles.flex}
@@ -93,16 +96,22 @@ function BuddyConversation({ buddy }: { buddy: NonNullable<ReturnType<typeof use
               <Text style={[TYPE.body, { color: THEME.textSecondary }]}>
                 Get help understanding your spending, finding room to save, and staying within your budgets.
               </Text>
-              <Text style={[TYPE.body, { color: THEME.textSecondary }]}>
-                {buddy.connection.status === "plan_required"
-                  ? "Allow plan usage in ChatGPT to start asking questions."
-                  : recovery ? "Check this account’s eligibility again or switch to another ChatGPT account."
-                    : "Connect an eligible ChatGPT plan to power your replies. The connection is saved on this device."}
-              </Text>
-              <BrandButton label={recovery ? "Restore ChatGPT connection" : "Continue with ChatGPT"}
-                loading={buddy.operation === "connecting"} loadingLabel="Waiting for ChatGPT…" disabled={!actions.connect}
-                onPress={() => void buddy.connect()} />
-              {buddy.operation === "connecting" && <BuddyAction label="Cancel connection" onPress={buddy.cancel} />}
+              {buddy.mode === "chatgpt" && <>
+                <Text style={[TYPE.body, { color: THEME.textSecondary }]}>
+                  {buddy.connection.status === "plan_required"
+                    ? "Allow plan usage in ChatGPT to start asking questions."
+                    : recovery ? "Check this account’s eligibility again or switch to another ChatGPT account."
+                      : "Connect an eligible ChatGPT plan to power your replies. The connection is saved on this device."}
+                </Text>
+                <BrandButton label={recovery ? "Restore ChatGPT connection" : "Continue with ChatGPT"}
+                  loading={buddy.operation === "connecting"} loadingLabel="Waiting for ChatGPT…" disabled={!actions.connect}
+                  onPress={() => void buddy.connect()} />
+                {buddy.operation === "connecting" && <BuddyAction label="Cancel connection" onPress={buddy.cancel} />}
+              </>}
+              {buddy.mode === "device" ? <DeviceControls buddy={buddy} /> : (
+                <BuddyAction label={buddy.mode === "chatgpt" ? "Use an API key or on-device model" : "Set up " + provider + " in Profile"}
+                  onPress={openBuddySettings} />
+              )}
             </View>
           )}
           {connected && (
@@ -178,7 +187,7 @@ function BuddyConversation({ buddy }: { buddy: NonNullable<ReturnType<typeof use
             </Pressable>
           </View>
           {!buddy.operation && !buddy.sharingPending && (!buddy.sharing || !buddy.model) && (
-            <BuddyAction label={buddy.sharing ? "Choose a model in Profile" : "Enable summary sharing in Profile"}
+            <BuddyAction label={buddy.sharing ? "Choose a model in Profile" : buddy.mode === "device" ? "Enable monthly summary in Profile" : "Enable summary sharing in Profile"}
               onPress={openBuddySettings} />
           )}
         </View>
@@ -201,7 +210,7 @@ export default function BuddyScreen() {
           <View style={[styles.page, styles.header]}>
             <ScreenHeading title="Finance Buddy" />
             <Text style={[TYPE.body, { color: THEME.textSecondary }]}>
-              Use the latest Fundleaf Android or iOS build to connect your ChatGPT plan.
+              Use the latest Fundleaf Android or iOS build to use Finance Buddy.
             </Text>
           </View>
         )}

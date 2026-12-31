@@ -4,7 +4,7 @@ import { sessionGeneration } from "@/utils/session";
 import { buildBuddyContext } from "./month-context";
 import {
   BuddyError, MAX_MESSAGES, MAX_QUESTION_LENGTH,
-  type BuddyConnection, type BuddyMessage, type BuddyModel, type BuddyProvider,
+  type BuddyConnection, type BuddyMode, type BuddyMessage, type BuddyModel, type BuddyProvider,
 } from "./types";
 
 export function currentBuddyMonth() {
@@ -12,7 +12,7 @@ export function currentBuddyMonth() {
   return { currentMonth: now.getUTCMonth(), currentYear: now.getUTCFullYear() };
 }
 
-type Operation = "loading" | "connecting" | "disconnecting" | "models" | "selectingModel" | "replying";
+type Operation = "installing" | "loading" | "connecting" | "disconnecting" | "models" | "selectingModel" | "replying";
 type Feedback = BuddyError["code"] | "financial_report" | "remote_revocation" | "model_save";
 type PreferenceChange = { accountId: string; target: boolean; phase: "saving" | "failed" };
 const authorizationChanged = (code: Feedback) => code === "connect" || code === "authorization" || code === "plan";
@@ -21,6 +21,7 @@ const feedbackCode = (error: unknown) => error instanceof BuddyError ? error.cod
 export function useBuddy(provider: BuddyProvider, generation: number, period: ReturnType<typeof currentBuddyMonth>) {
   const [fetchReport] = financialApi.useLazyGetFinancialReportQuery();
   const [connection, setConnection] = useState<BuddyConnection | null>(null);
+  const [progress, setProgress] = useState(0);
   const [operation, setOperation] = useState<Operation | null>("loading");
   const [diagnostic, setDiagnostic] = useState<BuddyError["diagnostic"]>();
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -106,6 +107,7 @@ export function useBuddy(provider: BuddyProvider, generation: number, period: Re
 
   useEffect(clearChat, [clearChat, period.currentMonth, period.currentYear]);
 
+  const mode = connection?.mode ?? "chatgpt";
   const accountId = connection?.accountId;
   const connected = connection?.status === "connected" && !!accountId;
   const sharing = connected && !!connection.sharing;
@@ -117,6 +119,7 @@ export function useBuddy(provider: BuddyProvider, generation: number, period: Re
   const canEnable = connected && !sharingPending && (!operation || operation === "models");
   const canWithdraw = connected && !sharingPending;
   const actions = {
+    switchMode: idle && !!provider.switchMode,
     send: connected && idle && sharing && !!model && !!draft.trim() && draft.trim().length <= MAX_QUESTION_LENGTH && feedback !== "limit",
     editDraft: connected && idle,
     connect: idle && !!connection,
@@ -131,7 +134,7 @@ export function useBuddy(provider: BuddyProvider, generation: number, period: Re
   };
 
   function syncConnection(value: BuddyConnection | null, revision: number) {
-    const changed = value?.accountId !== accountId || value?.status !== "connected";
+    const changed = (value?.mode ?? "chatgpt") !== mode || value?.accountId !== accountId || value?.status !== "connected";
     if (changed) {
       clearChat();
       setModels([]);
@@ -182,7 +185,7 @@ export function useBuddy(provider: BuddyProvider, generation: number, period: Re
     } catch (error) {
       if (!isCurrent() || controller.signal.aborted) return;
       const code = feedbackCode(error);
-      if (authorizationChanged(code) || kind === "connecting" || kind === "disconnecting") {
+      if (authorizationChanged(code) || kind === "connecting" || kind === "disconnecting" || kind === "installing" || code === "device") {
         const latest = await provider.connection().catch(() => null);
         if (!isCurrent() || controller.signal.aborted) return;
         syncConnection(latest, revision);
@@ -254,10 +257,37 @@ export function useBuddy(provider: BuddyProvider, generation: number, period: Re
   }
 
   return {
-    connection, operation, feedback, diagnostic, actions, sharing, sharingPending,
+    connection, mode, progress, operation, feedback, diagnostic, actions, sharing, sharingPending,
     sharingSaveError: sharingFailure ? sharingFailure.target ? "enable" : "disable" : null,
     messages, draft, pendingQuestion, preview, models, model,
-    setDraft, setSharing: setDisclosure, send, clearChat,
+    setDraft,
+    switchMode: (next: BuddyMode) => actions.switchMode && (next !== mode || !connection)
+      && run("connecting", async (signal, revision) => {
+        if (!provider.switchMode) return;
+        clearChat();
+        setModels([]);
+        setSharingChange(null);
+        preference.current.blockRestore = false;
+        setConnection(null);
+        await loadConnection(await provider.switchMode(next), signal, revision);
+      }),
+    install: () => actions.connect && connection?.device === "missing"
+      && run("installing", async (signal, revision) => {
+        if (!provider.install) return;
+        setProgress(0);
+        const result = await provider.install(signal, value => {
+          if (isCurrent() && !signal.aborted) setProgress(value);
+        });
+        await loadConnection(result, signal, revision);
+      }),
+    saveKey: (key: string) => actions.connect && run("connecting", async (signal, revision) => {
+      if (!provider.saveKey) return;
+      const saved = await provider.saveKey(key, signal);
+      if (!isCurrent() || signal.aborted) return;
+      syncConnection(saved.connection, revision);
+      setModels(saved.models);
+    }),
+    setSharing: setDisclosure, send, clearChat,
     resetFeedback: () => setFeedback(null),
     cancel: () => active.current?.controller.abort(),
     connect: (add = false) => actions.connect && run("connecting", async (signal, revision) =>

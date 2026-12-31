@@ -4,6 +4,9 @@ import BuddyScreen from "@/components/buddy/BuddyScreen";
 import BuddyProfileSettings from "@/components/buddy/BuddyProfileSettings";
 import BuddySessionProvider from "@/features/buddy/BuddySession";
 import { router } from "expo-router";
+import { deviceRuntime } from "@/features/buddy/device-runtime";
+import { fetch } from "expo/fetch";
+import { clearEncryptedCache } from "@/utils/encryptedStorage";
 import { KeyboardAvoidingView, Platform, ScrollView, TextInput } from "react-native";
 import { THEME_PALETTES } from "@/constants/ThemePalettes";
 import type { BuddyProvider } from "@/features/buddy/types";
@@ -25,7 +28,14 @@ jest.mock("@/hooks/useRedux", () => ({
   useTheme: () => ({ THEME: THEME_PALETTES.LIGHT }),
   useUser: () => ({ id: "fundleaf-user" }),
 }));
-jest.mock("@/utils/session", () => ({ sessionGeneration: () => 1 }));
+jest.mock("@/features/buddy/device-runtime", () => ({ deviceRuntime: {
+  status: jest.fn(), install: jest.fn(), remove: jest.fn(), generate: jest.fn(),
+} }));
+jest.mock("expo/fetch", () => ({ fetch: jest.fn() }));
+jest.mock("@/features/buddy/availability", () => ({ requireBuddyAvailability: jest.fn() }));
+jest.mock("@/utils/session", () => ({
+  sessionGeneration: () => 1, withSessionGeneration: (_generation: number, action: () => Promise<void>) => action(),
+}));
 jest.mock("@/features/buddy/native-auth", () => ({ nativeBuddyAuth: {} }));
 jest.mock("expo-router", () => ({ router: { navigate: jest.fn() } }));
 jest.mock("@/features/buddy/config", () => ({
@@ -46,7 +56,8 @@ const renderTab = (tab: "buddy" | "profile") => (
   </BuddySessionProvider>
 );
 
-beforeEach(() => {
+beforeEach(async () => {
+  await clearEncryptedCache();
   jest.clearAllMocks();
   enabled = true;
   provider.connection.mockResolvedValue({ status: "connected", accountId: "one", email: "buddy@example.com",
@@ -162,4 +173,81 @@ it("offers privacy withdrawal and shows catalog progress independently", async (
   expect(byLabel("Share monthly summary").props.value).toBe(false);
   await act(async () => { finish([{ id: "first", label: "First" }]); });
   expect(byLabel("Privacy and data sharing").props.accessibilityState.expanded).toBe(false);
+});
+
+it("shows one masked provider form, then requires consent and a model before sending", async () => {
+  await act(async () => { tree = renderer.create(renderTab("profile")); });
+  act(() => byLabel("AI provider").props.onPress());
+  await act(async () => { byLabel("Anthropic (Claude)").props.onPress(); });
+  expect(byLabel("ChatGPT account")).toBeUndefined();
+  act(() => byLabel("Anthropic (Claude) API key").props.onPress());
+  const field = tree.root.findByType(TextInput);
+  expect(field.props.secureTextEntry).toBe(true);
+  const key = "sk-ant-api-synthetic";
+  act(() => field.props.onChangeText(key));
+  jest.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({
+    data: [{ id: "claude-one" }, { id: "claude-two" }],
+  })) as Awaited<ReturnType<typeof fetch>>);
+  await act(async () => { byLabel("Verify and save key").props.onPress(); });
+  expect(JSON.stringify(tree.toJSON())).not.toContain(key);
+  expect(byLabel("Remove key from device")).toBeDefined();
+  act(() => byLabel("Dismiss Manage Anthropic (Claude) API key").props.onPress());
+  expect(byLabel("Share monthly summary").props.value).toBe(false);
+  act(() => byLabel("AI model").props.onPress());
+  await act(async () => { byLabel("claude-two").props.onPress(); });
+  act(() => tree.update(renderTab("buddy")));
+  act(() => byLabel("Question for Finance Buddy").props.onChangeText("Savings?"));
+  expect(byLabel("Send question").props.disabled).toBe(true);
+  act(() => tree.update(renderTab("profile")));
+  await act(async () => { byLabel("Share monthly summary").props.onValueChange(true); });
+  act(() => tree.update(renderTab("buddy")));
+  expect(byLabel("Send question").props.disabled).toBe(false);
+});
+
+it("installs Gemma on request, keeps local use separate and clears the conversation when switching", async () => {
+  const device = jest.mocked(deviceRuntime!);
+  device.status.mockResolvedValue("missing");
+  let finish!: () => void;
+  device.install.mockImplementation(async (_signal, progress) => {
+    progress(45);
+    await new Promise<void>(resolve => { finish = resolve; });
+    device.status.mockResolvedValue("ready");
+  });
+  device.generate.mockResolvedValue({ text: "Local answer", truncated: false });
+  await act(async () => { tree = renderer.create(renderTab("profile")); });
+  act(() => byLabel("AI provider").props.onPress());
+  expect(byLabel("OpenAI (ChatGPT)")).toBeDefined();
+  expect(byLabel("Anthropic (Claude)")).toBeDefined();
+  expect(byLabel("Claude")).toBeUndefined();
+  await act(async () => { byLabel("On device").props.onPress(); });
+  expect(device.install).not.toHaveBeenCalled();
+  expect(byLabel("Share monthly summary")).toBeUndefined();
+  await act(async () => { byLabel("Download Gemma · 3.1 GB").props.onPress(); });
+  expect(byLabel("Model download").props.accessibilityValue.now).toBe(45);
+  expect(byLabel("Cancel download")).toBeDefined();
+  await act(async () => finish());
+  expect(byLabel("Download Gemma · 3.1 GB")).toBeUndefined();
+  await act(async () => { byLabel("Use monthly summary").props.onValueChange(true); });
+  act(() => tree.update(renderTab("buddy")));
+  act(() => byLabel("Question for Finance Buddy").props.onChangeText("What did I spend?"));
+  await act(async () => { byLabel("Send question").props.onPress(); });
+  expect(JSON.stringify(tree.toJSON())).toContain("Local answer");
+  expect(device.generate).toHaveBeenCalledWith(expect.objectContaining({ context: expect.stringContaining("netSpent") }));
+  expect(provider.reply).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  act(() => tree.update(renderTab("profile")));
+  act(() => byLabel("AI provider").props.onPress());
+  await act(async () => { byLabel("ChatGPT").props.onPress(); });
+  expect(byLabel("Share monthly summary").props.value).toBe(false);
+  act(() => tree.update(renderTab("buddy")));
+  expect(JSON.stringify(tree.toJSON())).not.toContain("Local answer");
+});
+
+it("offers no download on an unsupported phone", async () => {
+  jest.mocked(deviceRuntime!).status.mockResolvedValue("unsupported");
+  await act(async () => { tree = renderer.create(renderTab("profile")); });
+  act(() => byLabel("AI provider").props.onPress());
+  await act(async () => { byLabel("On device").props.onPress(); });
+  expect(JSON.stringify(tree.toJSON())).toContain("64-bit");
+  expect(byLabel("Download Gemma · 3.1 GB")).toBeUndefined();
 });

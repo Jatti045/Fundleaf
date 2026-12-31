@@ -10,7 +10,7 @@ Open-source personal finance and budgeting application built with React Native /
 - Plaid bank connections and transaction synchronization.
 - Recurring payment detection and local notification reminders.
 - Profile settings, themes, password recovery, and Google sign-in.
-- [Finance Buddy](docs/finance-buddy.md), a disabled-by-default native pilot for current-month budgeting questions with a connected ChatGPT plan.
+- [Finance Buddy](docs/finance-buddy.md), a disabled-by-default native pilot for current-month budgeting questions using a ChatGPT plan, an API key or an on-device model.
 
 ## Project structure
 

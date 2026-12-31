@@ -8,9 +8,11 @@ import ProfileSectionHeader from "@/components/profile/ProfileSectionHeader";
 import FundleafSheet from "@/components/sheets/FundleafSheet";
 import { BRAND, TYPE } from "@/constants/ThemePalettes";
 import { useBuddySession } from "@/features/buddy/BuddySession";
-import { CHATGPT_USAGE_URL, OPENAI_PRIVACY_URL } from "@/features/buddy/config";
+import { CHATGPT_USAGE_URL } from "@/features/buddy/config";
 import { useTheme } from "@/hooks/useRedux";
 import { BuddyAction, BuddyFeedback, useBuddyLinks } from "./BuddyFeedback";
+
+import { DeviceControls, KeyControls, ProviderPicker, PROVIDERS } from "./BuddyProviders";
 
 type Icon = React.ComponentProps<typeof Feather>["name"];
 const STATUS = {
@@ -94,7 +96,7 @@ function AccountControls({ buddy, openLink }: { buddy: Buddy; openLink: (url: st
 function ModelControls({ buddy }: { buddy: Buddy }) {
   const { THEME } = useTheme();
   if (buddy.connection?.status !== "connected") {
-    return <Text style={[TYPE.body, { color: THEME.textSecondary }]}>Connect ChatGPT to see available models.</Text>;
+    return <Text style={[TYPE.body, { color: THEME.textSecondary }]}>Connect a provider to see available models.</Text>;
   }
   if (buddy.operation === "models") {
     return <FundleafLoader color={THEME.primary} accessibilityLabel="Checking available models" />;
@@ -126,16 +128,21 @@ export default function BuddyProfileSettings() {
   const buddy = useBuddySession();
   const links = useBuddyLinks();
   const [privacy, setPrivacy] = useState(false);
-  const [sheet, setSheet] = useState<"account" | "model" | null>(null);
+  const [sheet, setSheet] = useState<"provider" | "account" | "model" | null>(null);
   const closeSheet = () => setSheet(null);
 
   if (!buddy) return (
     <View style={styles.container}>
       <ProfileSectionHeader title="Finance Buddy" />
-      <Text style={[TYPE.body, { color: THEME.textSecondary }]}>Use a native Fundleaf build to connect ChatGPT.</Text>
+      <Text style={[TYPE.body, { color: THEME.textSecondary }]}>Use a native Fundleaf build to use Finance Buddy.</Text>
     </View>
   );
 
+  const { mode } = buddy;
+  const local = mode === "device";
+  const { label } = PROVIDERS[mode];
+  const policy = local ? undefined : PROVIDERS[mode].privacy;
+  const account = mode === "chatgpt" ? "ChatGPT account" : label + " API key";
   const status = buddy.connection?.status;
   const checkingConnection = buddy.operation === "loading";
   const modelLabel = buddy.models.find(({ id }) => id === buddy.model)?.label;
@@ -144,19 +151,29 @@ export default function BuddyProfileSettings() {
     <View style={styles.container}>
       <ProfileSectionHeader title="Finance Buddy" />
       <View style={[styles.panel, { backgroundColor: THEME.surface, borderColor: THEME.border }]}>
-        <SettingRow title="ChatGPT account" icon="user" onPress={() => setSheet("account")}
-          detail={checkingConnection ? "Checking connection…" : status === "connected" && buddy.connection?.email
-            ? `Connected · ${buddy.connection.email}` : status ? STATUS[status] : "Connection unavailable"} />
-        <View style={divider}>
-          <SettingRow title="AI model" icon="cpu" onPress={() => setSheet("model")}
-            detail={buddy.operation === "models" ? "Checking models…" : modelLabel
-              ?? (status === "connected" ? buddy.models.length ? "Choose a model" : "Models unavailable" : "ChatGPT connection required")} />
-        </View>
-        <View style={divider}>
-          <SettingRow title="Share monthly summary" icon="shield"
-            detail={buddy.sharingPending ? "Saving…" : status === "connected" ? "Included when you send a question" : "ChatGPT connection required"}
+        <SettingRow title="AI provider" icon="layers" onPress={() => setSheet("provider")}
+          detail={!buddy.connection ? "Choose a provider" : local ? "On device · Gemma 4 E2B" : mode === "chatgpt" ? "ChatGPT · Plan" : label + " · API key"} />
+        {local ? (
+          <View style={[divider, styles.device]}>
+            <DeviceControls buddy={buddy} />
+          </View>
+        ) : <>
+          <View style={divider}>
+            <SettingRow title={account} icon={mode === "chatgpt" ? "user" : "key"} onPress={() => setSheet("account")}
+              detail={checkingConnection ? "Checking connection…" : status === "connected" && buddy.connection?.email
+                ? `Connected · ${buddy.connection.email}` : status ? STATUS[status] : "Connection unavailable"} />
+          </View>
+          <View style={divider}>
+            <SettingRow title="AI model" icon="cpu" onPress={() => setSheet("model")}
+              detail={buddy.operation === "models" ? "Checking models…" : modelLabel
+                ?? (status === "connected" ? buddy.models.length ? "Choose a model" : "Models unavailable" : "Connect " + label + " first")} />
+          </View>
+        </>}
+        {(!local || status === "connected") && <View style={divider}>
+          <SettingRow title={local ? "Use monthly summary" : "Share monthly summary"} icon="shield"
+            detail={buddy.sharingPending ? "Saving…" : local ? "Only used on this device" : status === "connected" ? "Sent to " + label + " with each question" : "Connect " + label + " first"}
             trailing={checkingConnection ? <FundleafLoader color={THEME.primary} size="small" /> : (
-              <ThemedSwitch accessibilityLabel="Share monthly summary"
+              <ThemedSwitch accessibilityLabel={local ? "Use monthly summary" : "Share monthly summary"}
                 accessibilityHint="Include the current month’s financial summary when sending a question."
                 value={buddy.sharing} disabled={!buddy.actions.changeSharing}
                 onValueChange={value => void buddy.setSharing(value)} />
@@ -174,25 +191,29 @@ export default function BuddyProfileSettings() {
               )}
             </View>
           )}
-        </View>
-        <View style={divider}>
+        </View>}
+        {policy && <View style={divider}>
           <SettingRow title="Privacy and data sharing" icon="lock" expanded={privacy} onPress={() => setPrivacy(value => !value)} />
           {privacy && <View style={styles.inline}>
             <Text style={[TYPE.body, { color: THEME.textSecondary }]}>
-              When you send a question, ChatGPT receives your recent chat and this month’s income, spending, category names,
+              When you send a question, {label} receives your recent chat and this month’s income, spending, category names,
               and budget totals. Keep account numbers and other private details out of questions.
             </Text>
             <Text style={[TYPE.body, { color: THEME.textSecondary }]}>
               Fundleaf saves your choice on this device for this connection. Turning sharing off stops the current reply
-              and clears the chat. ChatGPT may already have received the request.
+              and clears the chat. {label} may already have received the request.
             </Text>
-            <BuddyAction label="OpenAI privacy policy" link onPress={() => links.openLink(OPENAI_PRIVACY_URL)} />
+            <BuddyAction label={(mode === "chatgpt" ? "OpenAI" : label) + " privacy policy"} link onPress={() => links.openLink(policy)} />
           </View>}
-        </View>
+        </View>}
       </View>
       {!sheet && <BuddyFeedback buddy={buddy} {...links} />}
-      <FundleafSheet visible={sheet === "account"} onDismiss={closeSheet} title="Manage ChatGPT account">
-        <AccountControls buddy={buddy} openLink={links.openLink} />
+      <FundleafSheet visible={sheet === "provider"} onDismiss={closeSheet} title="Choose an AI provider">
+        <ProviderPicker buddy={buddy} close={closeSheet} />
+      </FundleafSheet>
+      <FundleafSheet visible={sheet === "account"} onDismiss={closeSheet} title={"Manage " + account}>
+        {mode === "chatgpt" ? <AccountControls buddy={buddy} openLink={links.openLink} />
+          : !local && sheet === "account" && <KeyControls key={mode} mode={mode} buddy={buddy} openLink={links.openLink} />}
         <BuddyFeedback buddy={buddy} {...links} />
       </FundleafSheet>
       <FundleafSheet visible={sheet === "model"} onDismiss={closeSheet} title="Choose an AI model">
@@ -205,6 +226,8 @@ export default function BuddyProfileSettings() {
 
 const styles = StyleSheet.create({
   container: { gap: BRAND.spacing.sm },
+  manual: { padding: BRAND.spacing.md },
+  device: { padding: BRAND.spacing.md },
   panel: { borderRadius: BRAND.radius.card, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth },
   copy: { flex: 1, minWidth: 0, gap: BRAND.spacing.xs },
   row: {

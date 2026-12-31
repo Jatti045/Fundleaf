@@ -69,7 +69,10 @@ export function blockBuddySharing(owner: string, generation: number) {
 }
 
 export async function readBuddySharing(owner: string, generation: number, account?: BuddyRegistration) {
-  const scope = sharingScope(account);
+  return readScopedSharing(owner, generation, sharingScope(account));
+}
+
+export async function readScopedSharing(owner: string, generation: number, scope: BuddyScope | null) {
   const state = buddyConsentState(owner, generation);
   const revision = state.revision;
   if (!scope || state.blocked) return false;
@@ -78,7 +81,10 @@ export async function readBuddySharing(owner: string, generation: number, accoun
   return allowed && !state.blocked && revision === state.revision;
 }
 
-export async function saveBuddySharing(owner: string, generation: number, accountId: string, allowed: boolean) {
+export async function saveBuddySharing(
+  owner: string, generation: number, accountId: string, allowed: boolean,
+  resolveScope = async () => sharingScope(selectedBuddyAccount(await readBuddyVault(owner, generation))),
+) {
   requireBuddySession(generation);
   const isExiting = () => exiting.has(operationKey(owner, generation));
   if (allowed && isExiting()) throw new BuddyError("cancelled");
@@ -86,12 +92,11 @@ export async function saveBuddySharing(owner: string, generation: number, accoun
   const revision = state.revision;
   await withSessionGeneration(generation, async () => {
     if (state.revision !== revision) throw new BuddyError("cancelled");
-    const account = selectedBuddyAccount(await readBuddyVault(owner, generation));
+    const scope = await resolveScope();
     if (!allowed) {
-      if (account && account.clientId !== accountId) throw new BuddyError("cancelled");
+      if (scope && scope.clientId !== accountId) throw new BuddyError("cancelled");
       await withdrawConsent(owner);
     } else {
-      const scope = sharingScope(account);
       if (!scope || scope.clientId !== accountId) throw new BuddyError("sharing_required");
       if (state.revision !== revision) throw new BuddyError("cancelled");
       const committed = await writeConsent(owner, scope, () => state.revision === revision && !isExiting());
