@@ -3,6 +3,7 @@ package com.fintechapp.fintech_api.service;
 import com.fintechapp.fintech_api.categorization.domain.ClassificationPolicy;
 import com.fintechapp.fintech_api.dto.auth.AuthenticatedUser;
 import com.fintechapp.fintech_api.dto.rules.RuleRequest;
+import com.fintechapp.fintech_api.ledger.application.api.ImportedAccountHistory;
 import com.fintechapp.fintech_api.model.*;
 import com.fintechapp.fintech_api.repository.*;
 import java.nio.charset.StandardCharsets;
@@ -20,6 +21,7 @@ public class CategorizationRuleService {
   private final CategorizationRuleRepository rules;
   private final RuleApplicationRepository applications;
   private final TransactionRepository transactions;
+  private final ImportedAccountHistory importedAccountHistory;
   private final TransactionClassificationService classification;
   private final FinancialCacheInvalidator cache;
   private final ObjectMapper mapper;
@@ -31,6 +33,7 @@ public class CategorizationRuleService {
       CategorizationRuleRepository rules,
       RuleApplicationRepository applications,
       TransactionRepository transactions,
+      ImportedAccountHistory importedAccountHistory,
       TransactionClassificationService classification,
       FinancialCacheInvalidator cache,
       ObjectMapper mapper,
@@ -40,6 +43,7 @@ public class CategorizationRuleService {
     this.rules = rules;
     this.applications = applications;
     this.transactions = transactions;
+    this.importedAccountHistory = importedAccountHistory;
     this.classification = classification;
     this.cache = cache;
     this.mapper = mapper;
@@ -163,7 +167,7 @@ public class CategorizationRuleService {
         && blank(request.displayName()) == null)
       throw error(HttpStatus.BAD_REQUEST, "Choose at least one action");
     if (request.accountId() != null
-        && !transactions.existsByUser_IdAndPlaidAccountId(userId, request.accountId()))
+        && !importedAccountHistory.containsAccount(userId, request.accountId()))
       throw error(HttpStatus.BAD_REQUEST, "Account scope must belong to your imported history");
     CategorizationRule rule;
     if (id == null) {
