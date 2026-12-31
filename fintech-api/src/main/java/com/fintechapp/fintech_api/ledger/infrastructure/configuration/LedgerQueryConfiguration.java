@@ -3,6 +3,7 @@ package com.fintechapp.fintech_api.ledger.infrastructure.configuration;
 import com.fintechapp.fintech_api.ledger.adapters.query.LedgerTools;
 import com.fintechapp.fintech_api.ledger.adapters.query.TransactionLedgerReader;
 import com.fintechapp.fintech_api.ledger.application.ApplyImportReview;
+import com.fintechapp.fintech_api.ledger.application.api.ImportedAccountHistory;
 import com.fintechapp.fintech_api.ledger.infrastructure.workflow.LedgerImportWorkflow;
 import com.fintechapp.fintech_api.repository.TransactionRepository;
 import com.fintechapp.fintech_api.service.TransactionService;
@@ -16,6 +17,11 @@ public class LedgerQueryConfiguration {
   TransactionLedgerReader transactionLedgerReader(TransactionRepository transactions) {
     // Use the same wire projection for reads and writes during the legacy write migration.
     return new TransactionLedgerReader(transactions, TransactionService::toItem);
+  }
+
+  @Bean
+  ImportedAccountHistory importedAccountHistory(TransactionRepository transactions) {
+    return transactions::existsByUser_IdAndPlaidAccountId;
   }
 
   @Bean

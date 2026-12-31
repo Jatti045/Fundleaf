@@ -31,4 +31,6 @@ Client-only behavior. Both old and new preference records use the existing schem
 
 ## Independent review and disposition
 
-Pending independent review.
+Independent review on December 31, 2026 used `review-pr` and level 3 architecture review. The reviewed client code is `38545289debaf58a8988a376ffea847c92f68125`. The reviewer reproduced all three unexpected native API calls by running the updated app-entry suite against `58b254c470288a4c222ba1ecf2e544cf177cf002`. All nine tests passed with the fix, including permission refresh and stale reminder cancellation on foreground, the existing enabled-bill path, and profile re-enable of purchases with bills left off. These tests use the real `AppRoutes` lifecycle with mocked navigation and native APIs. TypeScript passed. Native Android 13+ permission behavior still needs device verification before a release recommendation.
+
+The review found no blocking code defect. Bringing current `main` into the PR branch changed no client files relative to the independently reviewed code. The [earlier CI run](https://github.com/Jatti045/Fundleaf/actions/runs/53022566913) checked the previous base. Integration requires fresh CI on the current merge candidate and James’s approval of that candidate.

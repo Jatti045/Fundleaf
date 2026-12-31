@@ -1,6 +1,10 @@
 package com.fintechapp.fintech_api.integration.service;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fintechapp.fintech_api.banking.infrastructure.ledger.InternalTransferReconciliationService;
 import com.fintechapp.fintech_api.banking.infrastructure.ledger.PlaidTransactionIngestService;
@@ -616,6 +620,50 @@ class CategorizationRulesIntegrationTest extends BaseIntegrationTest {
     assertEquals(budget.getId(), t.getBudget().getId());
     assertEquals("USER", item.classification().categorySource());
     assertEquals(10, spent(u));
+  }
+
+  @Test
+  void controllerValidatesScopeAgainstTheCallersImportedHistory() throws Exception {
+    User owner = user();
+    ingest(owner, "owned-scope", 10);
+    ingest(user(), source("foreign-scope", 20, DATE, false, false, null, "other-account"));
+
+    var requestBody =
+        objectMapper
+            .createObjectNode()
+            .put("title", "Coffee rule")
+            .put("field", "MERCHANT")
+            .put("matchMode", "EXACT")
+            .put("matchText", "Starbucks")
+            .put("category", "Coffee")
+            .put("priority", 1)
+            .put("enabled", true)
+            .put("accountId", "account");
+    var created =
+        mockMvc
+            .perform(
+                post("/api/categorization-rules")
+                    .header(authHeaderName(), authHeader(owner))
+                    .contentType(json())
+                    .content(requestBody.toString()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.accountId").value("account"))
+            .andReturn();
+    String id =
+        objectMapper.readTree(created.getResponse().getContentAsString()).at("/data/id").asText();
+
+    requestBody.put("revision", 1);
+    requestBody.put("accountId", "other-account");
+    mockMvc
+        .perform(
+            patch("/api/categorization-rules/" + id)
+                .header(authHeaderName(), authHeader(owner))
+                .contentType(json())
+                .content(requestBody.toString()))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            jsonPath("$.message").value("Account scope must belong to your imported history"));
+    assertEquals("account", rules.list(auth(owner)).get(0).accountId());
   }
 
   @Test
