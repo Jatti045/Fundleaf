@@ -163,8 +163,7 @@ public class CategorizationRuleService {
         && blank(request.displayName()) == null)
       throw error(HttpStatus.BAD_REQUEST, "Choose at least one action");
     if (request.accountId() != null
-        && transactions.findByUser_IdOrderByDateDesc(userId).stream()
-            .noneMatch(t -> request.accountId().equals(t.getPlaidAccountId())))
+        && !transactions.existsByUser_IdAndPlaidAccountId(userId, request.accountId()))
       throw error(HttpStatus.BAD_REQUEST, "Account scope must belong to your imported history");
     CategorizationRule rule;
     if (id == null) {
