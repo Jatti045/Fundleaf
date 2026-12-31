@@ -194,7 +194,10 @@ export function useBuddy(provider: BuddyProvider, generation: number, period: Re
         setConnection(previous => previous && { ...previous, sharing: false });
         clearChat();
       }
-      if (code === "disabled" || code === "model" || active.current?.kind === "models") setModels([]);
+      // Availability gates each turn. The installed model has no remote catalog to refresh.
+      if ((code === "disabled" && mode !== "device") || code === "model" || active.current?.kind === "models") {
+        setModels([]);
+      }
       showError(error);
     } finally {
       if (active.current?.controller === controller) active.current = null;

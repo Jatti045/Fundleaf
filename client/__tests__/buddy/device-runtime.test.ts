@@ -106,3 +106,34 @@ it("stops native inference on withdrawal and discards a late answer", async () =
   expect(engine.stopCompletion).toHaveBeenCalled();
   expect(engine.release).toHaveBeenCalled();
 });
+
+it.each([false, true])("reclaims an interrupted download without touching the model (installed: %s)", async installed => {
+  jest.mocked(files.getInfoAsync).mockImplementation(async uri =>
+    ({ exists: uri === partial || installed, size: uri === partial ? 2_900_000_000 : size }) as files.FileInfo);
+  expect(await deviceRuntime.status()).toBe(installed ? "ready" : "missing");
+  expect(files.deleteAsync).toHaveBeenCalledWith(partial, { idempotent: true });
+  expect(files.deleteAsync).not.toHaveBeenCalledWith(model, expect.anything());
+  expect(downloadAsync).not.toHaveBeenCalled();
+});
+
+it("protects the active download during a concurrent status check", async () => {
+  downloadAsync.mockImplementationOnce(async () => {
+    jest.mocked(files.deleteAsync).mockClear();
+    expect(await deviceRuntime.status()).toBe("missing");
+    await expect(deviceRuntime.remove()).rejects.toMatchObject({ code: "busy" });
+    await expect(deviceRuntime.install(controller.signal, progress)).rejects.toMatchObject({ code: "busy" });
+    expect(files.deleteAsync).not.toHaveBeenCalled();
+    return { status: 200 };
+  });
+  await deviceRuntime.install(controller.signal, progress);
+  expect(files.moveAsync).toHaveBeenCalledWith({ from: partial, to: model });
+});
+
+it("retries failed cleanup on the next check and keeps verified weights available", async () => {
+  jest.mocked(files.getInfoAsync).mockResolvedValue({ exists: true, size } as files.FileInfo);
+  jest.mocked(files.deleteAsync).mockRejectedValueOnce(new Error("file busy"));
+  expect(await deviceRuntime.status()).toBe("ready");
+  expect(await deviceRuntime.status()).toBe("ready");
+  expect(files.deleteAsync).toHaveBeenCalledTimes(2);
+  expect(files.deleteAsync).toHaveBeenLastCalledWith(partial, { idempotent: true });
+});

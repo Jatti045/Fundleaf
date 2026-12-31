@@ -62,16 +62,21 @@ type Completion = {
   choices?: { message?: { content?: unknown }; finish_reason?: string }[];
 };
 
+function finalText(blocks: unknown) {
+  if (!Array.isArray(blocks)) return undefined;
+  return blocks.flatMap(block =>
+    block?.type === "text" && typeof block.text === "string" ? [block.text] : []).join("\n");
+}
+
 function parseCompletion(provider: KeyProvider, result: Completion) {
   const claude = provider === "anthropic";
   const choice = result?.choices?.[0];
   const reason = claude ? result?.stop_reason : choice?.finish_reason;
   const limited = reason === (claude ? "max_tokens" : "length");
   if (!limited && reason !== (claude ? "end_turn" : "stop")) throw new BuddyError("response");
-  const answer = claude
-    ? Array.isArray(result.content) && result.content.flatMap(block =>
-      block?.type === "text" && typeof block.text === "string" ? [block.text] : []).join("\n")
-    : choice?.message?.content;
+  const content = choice?.message?.content;
+  const answer = claude ? finalText(result.content)
+    : provider === "mistral" && Array.isArray(content) ? finalText(content) : content;
   if (typeof answer !== "string" || !answer.trim()) throw new BuddyError("response");
   return {
     text: answer.slice(0, MAX_REPLY_LENGTH).replace(/[\uD800-\uDBFF]$/, "").trim(),

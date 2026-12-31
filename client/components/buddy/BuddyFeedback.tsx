@@ -25,7 +25,7 @@ const FEEDBACK = {
   limit: "You reached a ChatGPT usage limit. Review it in ChatGPT settings.",
   busy: "Wait a moment and try again.",
   temporary: "Buddy couldn’t complete that request. Please try again.",
-  response: "ChatGPT couldn’t finish that reply. Please try again.",
+  response: "Buddy couldn’t finish that reply. Please try again.",
   financial_report: "Your current month’s report couldn’t load. Try again when you’re online.",
   remote_revocation: "This device is disconnected. To confirm remote access was removed, check your ChatGPT settings.",
 };

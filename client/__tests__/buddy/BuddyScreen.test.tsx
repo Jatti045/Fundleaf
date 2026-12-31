@@ -9,7 +9,8 @@ import { fetch } from "expo/fetch";
 import { clearEncryptedCache } from "@/utils/encryptedStorage";
 import { KeyboardAvoidingView, Platform, ScrollView, TextInput } from "react-native";
 import { THEME_PALETTES } from "@/constants/ThemePalettes";
-import type { BuddyProvider } from "@/features/buddy/types";
+import { requireBuddyAvailability } from "@/features/buddy/availability";
+import { BuddyError, type BuddyProvider } from "@/features/buddy/types";
 import { currentBuddyMonth } from "@/features/buddy/use-buddy";
 
 let enabled = true;
@@ -250,4 +251,40 @@ it("offers no download on an unsupported phone", async () => {
   await act(async () => { byLabel("On device").props.onPress(); });
   expect(JSON.stringify(tree.toJSON())).toContain("64-bit");
   expect(byLabel("Download Gemma · 3.1 GB")).toBeUndefined();
+});
+
+async function prepareLocalQuestion() {
+  jest.mocked(deviceRuntime!).status.mockResolvedValue("ready");
+  await act(async () => { tree = renderer.create(renderTab("profile")); });
+  act(() => byLabel("AI provider").props.onPress());
+  await act(async () => { byLabel("On device").props.onPress(); });
+  await act(async () => { byLabel("Use monthly summary").props.onValueChange(true); });
+  act(() => tree.update(renderTab("buddy")));
+  act(() => byLabel("Question for Finance Buddy").props.onChangeText("What did I spend?"));
+}
+
+it("keeps Gemma selected and checks availability again when retrying a blocked turn", async () => {
+  await prepareLocalQuestion();
+  jest.mocked(requireBuddyAvailability).mockRejectedValueOnce(new BuddyError("disabled"));
+  await act(async () => { byLabel("Send question").props.onPress(); });
+  expect(deviceRuntime!.generate).not.toHaveBeenCalled();
+  expect(byLabel("Question for Finance Buddy").props.value).toBe("What did I spend?");
+  expect(byLabel("Send question").props.disabled).toBe(false);
+  expect(byLabel("Choose a model in Profile")).toBeUndefined();
+
+  jest.mocked(deviceRuntime!).generate.mockResolvedValueOnce({ text: "Local retry", truncated: false });
+  await act(async () => { byLabel("Send question").props.onPress(); });
+  expect(requireBuddyAvailability).toHaveBeenCalledTimes(2);
+  expect(fetchReport).toHaveBeenCalledTimes(2);
+  expect(deviceRuntime!.generate).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(tree.toJSON())).toContain("Local retry");
+});
+
+it("reports a failed local reply without suggesting a cloud provider was used", async () => {
+  await prepareLocalQuestion();
+  jest.mocked(deviceRuntime!).generate.mockRejectedValueOnce(new BuddyError("response"));
+  await act(async () => { byLabel("Send question").props.onPress(); });
+  expect(provider.reply).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(JSON.stringify(tree.toJSON())).toContain("Buddy couldn’t finish that reply. Please try again.");
 });

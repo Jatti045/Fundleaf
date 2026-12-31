@@ -17,9 +17,27 @@ function live(signal: AbortSignal) {
   if (signal.aborted) throw new BuddyError("cancelled");
 }
 
+// The model files are shared across owners, while Buddy operations are scoped to a session.
+let changingFiles = false;
+
+async function changeFiles(action: () => Promise<void>) {
+  if (changingFiles) throw new BuddyError("busy");
+  changingFiles = true;
+  try {
+    await action();
+  } finally {
+    changingFiles = false;
+  }
+}
+
 async function status() {
   if (!files.cacheDirectory || !TurboModuleRegistry.get("RNLlama") || !totalMemory || totalMemory < 5_000_000_000
     || !supportedCpuArchitectures?.some(cpu => /arm64|aarch64|x86_64/i.test(cpu))) return "unsupported";
+  // A terminated install cannot run its finally block. Never delete a live transfer.
+  const orphan = await files.getInfoAsync(partial).catch(() => null);
+  if (orphan?.exists && !changingFiles) {
+    await changeFiles(() => remove(partial)).catch(() => undefined);
+  }
   const info = await files.getInfoAsync(path);
   return info.exists && info.size === bytes ? "ready" : "missing";
 }
@@ -67,7 +85,7 @@ async function generate({ messages, context, signal }: BuddyRequest) {
 
 export const deviceRuntime: DeviceRuntime = {
   status,
-  async install(signal, progress) {
+  install: (signal, progress) => changeFiles(async () => {
     const current = await status();
     if (current === "unsupported") throw new BuddyError("device");
     if (current === "ready") return;
@@ -96,10 +114,10 @@ export const deviceRuntime: DeviceRuntime = {
       signal.removeEventListener("abort", cancel);
       await remove(partial).catch(() => undefined);
     }
-  },
-  async remove() {
+  }),
+  remove: () => changeFiles(async () => {
     await remove(path);
     await remove(partial);
-  },
+  }),
   generate,
 };

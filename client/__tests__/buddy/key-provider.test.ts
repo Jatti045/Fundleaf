@@ -167,3 +167,26 @@ it("rejects non-text replies without exposing response data", async () => {
   http.mockResolvedValueOnce(response({ content: [{ type: "thinking", text: key }], stop_reason: "end_turn" }));
   await expect(buddy.reply(turn(id))).rejects.toMatchObject({ code: "response", message: "response" });
 });
+
+async function mistralReply(content: unknown, finishReason = "stop") {
+  const model = "zai-glm-5-3";
+  await buddy.switchMode!("mistral");
+  http.mockResolvedValueOnce(response({ data: [{ id: model, capabilities: { completion_chat: true } }] }));
+  const { connection } = await buddy.saveKey!("synthetic-mistral", signal);
+  await buddy.setSharing(connection.accountId!, true);
+  http.mockResolvedValueOnce(response({ choices: [{ finish_reason: finishReason, message: { content } }] }));
+  return buddy.reply(turn(connection.accountId!, model));
+}
+
+it("keeps only final Mistral text blocks in order and preserves the token limit signal", async () => {
+  await expect(mistralReply([
+    { type: "thinking", thinking: [{ type: "text", text: "private reasoning" }] },
+    { type: "text", text: "First." }, { type: "other", text: "ignored" },
+    { type: "text", text: "Second." },
+  ], "length")).resolves.toEqual({ text: "First.\nSecond.", truncated: true });
+});
+
+it("rejects Mistral replies without usable final text", async () => {
+  await expect(mistralReply([null, { type: "thinking", text: "hidden" }, { type: "text", text: 1 }]))
+    .rejects.toMatchObject({ code: "response", message: "response" });
+});
