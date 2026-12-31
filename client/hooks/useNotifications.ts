@@ -17,8 +17,10 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { AppState } from "react-native";
+import { useStore } from "react-redux";
 
 import { useAppDispatch, useAppSelector, useAuth } from "@/hooks/useRedux";
+import type { RootState } from "@/store";
 import { logger } from "@/utils/logger";
 import {
   loadNotificationPreferences,
@@ -62,6 +64,7 @@ function todayKey(): string {
 
 export function useNotifications(accountReady = true) {
   const dispatch = useAppDispatch();
+  const store = useStore<RootState>();
   const { isAuthenticated, isLoading } = useAuth();
   const enabled = useAppSelector(selectPurchaseRemindersEnabled);
   const billsEnabled = useAppSelector(selectBillRemindersEnabled);
@@ -81,8 +84,8 @@ export function useNotifications(accountReady = true) {
 
   /**
    * Ensures the reminders are scheduled under the current conditions:
-   * requests permission (only when undetermined), then schedules. The
-   * scheduler is idempotent, so repeated calls never duplicate.
+   * requests undetermined permission if a reminder is enabled, then
+   * schedules. The scheduler is idempotent, so repeated calls never duplicate.
    *
    * While the account-creation onboarding prompt is pending, the permission
    * request is deferred: the onboarding flow is the user's first and only
@@ -98,7 +101,14 @@ export function useNotifications(accountReady = true) {
       permission === "undetermined" &&
       !(await isNotificationOnboardingPending())
     ) {
-      permission = await requestPermission();
+      // Onboarding can turn both reminders off while the reads above are pending.
+      const state = store.getState();
+      if (
+        state.user.isAuthenticated &&
+        (selectPurchaseRemindersEnabled(state) || selectBillRemindersEnabled(state))
+      ) {
+        permission = await requestPermission();
+      }
     }
 
     // Publish the resolved permission state so the UI (e.g. the preference
@@ -149,7 +159,7 @@ export function useNotifications(accountReady = true) {
     if (timezoneChanged(timezone, currentTimezone)) {
       dispatch(setNotificationTimezone(currentTimezone));
     }
-  }, [dispatch, timezone, enabled, billsEnabled, detectedBills]);
+  }, [dispatch, store, timezone, enabled, billsEnabled, detectedBills]);
 
   // Load preferences once and register the tap-routing handler.
   useEffect(() => {
