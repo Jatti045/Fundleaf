@@ -528,7 +528,6 @@ export function useProfile(): UseProfileReturn {
                             { text: "Open ChatGPT settings", onPress: () => Linking.openURL(CHATGPT_CONNECTIONS_URL).catch(() => undefined) },
                           ] : undefined,
                         });
-                        router.push("/login");
                       } else {
                         const message = deleteUserAccount.fulfilled.match(response)
                           ? response.payload.message
