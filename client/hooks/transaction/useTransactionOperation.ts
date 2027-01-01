@@ -89,11 +89,10 @@ export const useTransactionOperations = () => {
         return;
       }
 
-      const amtCheck = validateTransactionAmount(txAmount);
-      if (!amtCheck.valid) {
+      if (!validateTransactionAmount(txAmount).valid) {
         showAlert({
           title: "Invalid Amount",
-          message: `Amount must be between ${getCurrencySymbol(txCurrency)}0.01 and ${formatCurrency(MAX_TRANSACTION_AMOUNT, userCurrency)}.`,
+          message: `Enter a decimal amount between ${getCurrencySymbol(txCurrency)}0.01 and ${formatCurrency(MAX_TRANSACTION_AMOUNT, txCurrency)}.`,
         });
         return;
       }
@@ -207,13 +206,11 @@ export const useTransactionOperations = () => {
       // Validate pasted text even when it coerces to the saved amount.
       if (
         (moneyChanged || amountTextChanged) &&
-        (!/^\+?(?:\d+(?:\.\d*)?|\.\d+)$/.test(amountText) ||
-          amount < 0.01 ||
-          !validateTransactionAmount(amountText).valid)
+        !validateTransactionAmount(amountText).valid
       ) {
         showAlert({
           title: "Invalid Amount",
-          message: `Amount must be between ${getCurrencySymbol(txCurrency)}0.01 and ${formatCurrency(MAX_TRANSACTION_AMOUNT, txCurrency)}.`,
+          message: `Enter a decimal amount between ${getCurrencySymbol(txCurrency)}0.01 and ${formatCurrency(MAX_TRANSACTION_AMOUNT, txCurrency)}.`,
         });
         return;
       }
