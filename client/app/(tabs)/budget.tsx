@@ -15,9 +15,8 @@ import {
 /**
  * BudgetScreen is a composition/orchestration layer only:
  *
- *  - `useBudgetScreen` owns screen state (search/selection/modal), derived
- *    budget data, and refresh behavior
- *  - `BudgetHeader` / `BudgetContent` are presentational
+ *  - `useBudgetScreen` owns the report subscription, screen state, and refresh
+ *  - `BudgetContent` derives the displayed list from the report
  *  - `NewBudgetButton` is the create action
  *  - `BudgetModal` is self-contained (create/update via useBudgetOperations)
  */
@@ -38,7 +37,7 @@ export default function BudgetScreen() {
     editingBudget,
     month,
     year,
-    selectedBudget,
+    selectedId,
     reporting,
     handleToggle,
     handleEditPress,
@@ -93,7 +92,7 @@ export default function BudgetScreen() {
             refreshing={refreshing}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
-            selectedBudget={selectedBudget}
+            selectedId={selectedId}
             reporting={reporting}
             onToggle={handleToggle}
             onEdit={handleEditPress}

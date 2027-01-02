@@ -18,7 +18,7 @@ export interface BudgetContentProps {
   refreshing: boolean;
   searchQuery: string;
   onSearchChange: (query: string) => void;
-  selectedBudget?: IBudget;
+  selectedId?: string | null;
   reporting: ReturnType<typeof useFinancialReport>;
   onToggle: (budget: IBudget) => void;
   onEdit: (budget: IBudget) => void;
@@ -31,7 +31,7 @@ export default function BudgetContent({
   refreshing,
   searchQuery,
   onSearchChange,
-  selectedBudget,
+  selectedId,
   reporting,
   onToggle,
   onEdit,
@@ -163,7 +163,7 @@ export default function BudgetContent({
                       remaining={budget.remaining}
                       utilizationPercentage={budget.utilizationPercentage}
                       currencyCode={report.currency}
-                      expanded={selectedBudget?.id === budget.id}
+                      expanded={selectedId === budget.id}
                       onToggle={onToggle}
                       onEdit={onEdit}
                       onDelete={onDelete}
