@@ -313,6 +313,47 @@ describe("BudgetScreen", () => {
     expect(renderedText("Food")).toBe(false);
   });
 
+  it("keeps the expanded budget across search and uses the report limits for grouping", async () => {
+    const { tree } = await setup([
+      makeBudget({ id: "a", category: "Food", autoCreated: true }),
+      makeBudget({ id: "b", category: "Transport", limit: 0 }),
+    ]);
+    const buttons = () => tree.root.findAllByType(TouchableOpacity);
+    const food = () =>
+      buttons().find((node) =>
+        node.props.accessibilityLabel?.startsWith("Food budget,"),
+      );
+    const button = (label: string) =>
+      buttons().find((node) => node.props.accessibilityLabel === label);
+
+    try {
+      expect(button("Set limit for Food")).toBeUndefined();
+      expect(button("Set limit for Transport")).toBeDefined();
+      expect(button("Smart Month Setup")).toBeDefined();
+      expect(food()?.props.accessibilityState.expanded).toBe(false);
+      renderer.act(() => food()!.props.onPress());
+      expect(food()?.props.accessibilityState.expanded).toBe(true);
+
+      renderer.act(() => searchInput()!.onChangeText("  tRaNsPoRt  "));
+      expect(food()).toBeUndefined();
+      expect(button("Set limit for Transport")).toBeDefined();
+      expect(button("Smart Month Setup")).toBeDefined();
+      expect(button("Edit")).toBeUndefined();
+
+      renderer.act(() => button("Clear budget search")!.props.onPress());
+      expect(food()?.props.accessibilityState.expanded).toBe(true);
+      renderer.act(() => button("Edit")!.props.onPress());
+      expect(renderedText("Update Budget")).toBe(true);
+      expect(
+        tree.root.findAllByType(TextInput).find(
+          (node) => node.props.accessibilityLabel === "Budget category",
+        )?.props.value,
+      ).toBe("Food");
+    } finally {
+      renderer.act(() => tree.unmount());
+    }
+  });
+
   it("shows the no-results message when the search has no matches", async () => {
     await setup([makeBudget({ id: "a", category: "Food" })]);
 
