@@ -23,6 +23,7 @@ import ProfileScreen from "@/app/(tabs)/profile";
 import { plaidNativeBankLink } from "@/features/banking/plaidNativeBankLink";
 import userReducer, {
   loginUser,
+  resetUserState,
   uploadProfilePicture,
 } from "@/store/slices/userSlice";
 import { pickProfileImage } from "@/utils/profile/profileService";
@@ -216,7 +217,7 @@ beforeEach(() => {
   mockedFetchItems.mockResolvedValue({ data: { items: [] } });
 });
 
-describe("Profile failure alerts", () => {
+describe("Profile action alerts", () => {
   const visibleAlerts = (tree: renderer.ReactTestRenderer) =>
     tree.root.findAllByType(Modal).filter((modal) => modal.props.visible);
 
@@ -230,6 +231,80 @@ describe("Profile failure alerts", () => {
     scope.findAllByType(TouchableOpacity).find(
       (node) => node.props.accessibilityLabel === label,
     )!;
+
+  async function confirmAccountDeletion(tree: renderer.ReactTestRenderer) {
+    await renderer.act(flush);
+    jest.useFakeTimers();
+    try {
+      renderer.act(() => button(tree.root, "Delete Account").props.onPress());
+      expect(alertText(tree)).toContain("Confirm Delete Account");
+      expect(userAPI.deleteAccount).not.toHaveBeenCalled();
+
+      renderer.act(() => {
+        button(visibleAlerts(tree)[0], "Delete").props.onPress();
+        jest.advanceTimersByTime(400);
+      });
+      expect(alertText(tree)).toContain("Delete Account");
+      expect(userAPI.deleteAccount).not.toHaveBeenCalled();
+
+      await renderer.act(async () =>
+        button(visibleAlerts(tree)[0], "Delete").props.onPress(),
+      );
+      expect(userAPI.deleteAccount).toHaveBeenCalledTimes(1);
+      expect(userAPI.deleteAccount).toHaveBeenCalledWith(user.id);
+    } finally {
+      jest.useRealTimers();
+    }
+  }
+
+  it.each([false, true])(
+    "leaves navigation to the root after deletion (revocation unconfirmed: %s)",
+    async (buddyRevocationUnconfirmed) => {
+      const { tree, store } = setup({ screen: true });
+      jest.mocked(userAPI.deleteAccount).mockReset().mockImplementationOnce(async () => {
+        // The API adapter resets the issuing session before returning success.
+        store.dispatch(resetUserState());
+        return { success: true, message: "", data: user, buddyRevocationUnconfirmed };
+      });
+      try {
+        await confirmAccountDeletion(tree);
+        expect(store.getState().user.isAuthenticated).toBe(false);
+        expect(mockedRouterPush).not.toHaveBeenCalled();
+        expect(mockedRouterReplace).not.toHaveBeenCalled();
+        if (buddyRevocationUnconfirmed) {
+          expect(alertText(tree)).toEqual([
+            "Account Deleted",
+            "Your Fundleaf account is deleted. ChatGPT revocation could not be confirmed. You can remove Fundleaf in ChatGPT settings.",
+            "Done",
+            "Open ChatGPT settings",
+          ]);
+        } else {
+          expect(alertText(tree)).toEqual([
+            "Account Deleted",
+            "Your account has been deleted successfully.",
+            "OK",
+          ]);
+        }
+      } finally {
+        renderer.act(() => tree.unmount());
+      }
+    },
+  );
+
+  it("keeps the session and displays the deletion error on rejection", async () => {
+    const { tree, store } = setup({ screen: true });
+    jest.mocked(userAPI.deleteAccount).mockReset()
+      .mockRejectedValueOnce(new Error("Deletion unavailable"));
+    try {
+      await confirmAccountDeletion(tree);
+      expect(store.getState().user.isAuthenticated).toBe(true);
+      expect(alertText(tree)).toEqual(["Deletion Failed", "Deletion unavailable", "OK"]);
+      expect(mockedRouterPush).not.toHaveBeenCalled();
+      expect(mockedRouterReplace).not.toHaveBeenCalled();
+    } finally {
+      renderer.act(() => tree.unmount());
+    }
+  });
 
   it("opens without replaying an earlier user error", async () => {
     const { tree, store } = setup({
