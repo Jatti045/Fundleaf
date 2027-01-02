@@ -117,11 +117,16 @@ export const validateBudgetForm = (
 export const validateTransactionAmount = (
   amountStr: string,
 ): ValidationResult => {
-  const amt = Number(amountStr);
-  if (isNaN(amt) || amt <= 0 || amt > MAX_TRANSACTION_AMOUNT)
+  const text = amountStr.trim();
+  const amount = Number(text);
+  if (
+    !/^\+?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) ||
+    amount < 0.01 ||
+    amount > MAX_TRANSACTION_AMOUNT
+  )
     return {
       valid: false,
-      message: `Amount must be between 0.01 and ${MAX_TRANSACTION_AMOUNT.toLocaleString()}.`,
+      message: `Enter a decimal amount between 0.01 and ${MAX_TRANSACTION_AMOUNT.toLocaleString()}.`,
     };
   return { valid: true };
 };

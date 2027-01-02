@@ -605,6 +605,65 @@ describe("TransactionScreen", () => {
     expect(renderedText("Add New Transaction")).toBe(true);
   });
 
+  describe("creating a manual transaction", () => {
+    const create = transactionApi.create as jest.Mock;
+
+    beforeEach(() => {
+      create.mockReset();
+      create.mockResolvedValue({ success: true, data: {} });
+    });
+
+    async function enterIncome(amount: string) {
+      const { tree } = await setup();
+      const button = (label: string) =>
+        tree.root.findAllByType(TouchableOpacity).find(
+          (node) => node.props.accessibilityLabel === label,
+        );
+      const field = (label: string) =>
+        tree.root.findAllByType(TextInput).find(
+          (node) => node.props.accessibilityLabel === label,
+        );
+
+      await renderer.act(async () => button("New Transaction")!.props.onPress());
+      await renderer.act(async () => button("Income transaction")!.props.onPress());
+      await renderer.act(async () => {
+        field("Transaction name")!.props.onChangeText("Synthetic income");
+        field("Transaction amount")!.props.onChangeText(amount);
+      });
+      await renderer.act(async () => button("Save Transaction")!.props.onPress());
+      return () => field("Transaction amount")?.props.value;
+    }
+
+    it.each(["0x20", "1e2", "0.001"])(
+      "keeps the draft and avoids a create request for %s",
+      async (amount) => {
+        const draftAmount = await enterIncome(amount);
+
+        expect(create).not.toHaveBeenCalled();
+        expect(renderedText("Invalid Amount")).toBe(true);
+        expect(draftAmount()).toBe(amount);
+      },
+    );
+
+    it.each([
+      [".01", 0.01],
+      [" +29.50 ", 29.5],
+      ["1000000", 1000000],
+    ])("submits the decimal input %s as %s", async (input, amount) => {
+      await enterIncome(input);
+
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Synthetic income",
+          type: TransactionType.INCOME,
+          amount,
+          originalAmount: amount,
+        }),
+      );
+    });
+  });
+
   it("opens the edit modal when a row is pressed", async () => {
     await setup({ transactions: [makeTx()] });
 
